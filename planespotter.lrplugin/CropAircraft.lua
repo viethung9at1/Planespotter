@@ -17,11 +17,14 @@ local COLLECTION = "Planespotter - Needs review"
 local TITLE = "Crop aircraft to 16:9"
 local DEFAULT_MARGIN, MAX_MARGIN = 30, 100 -- percent of the aircraft's length
 
--- Asks how much space to leave on each side; returns percent, or nil if canceled.
-local function askMargin(context)
+local LEVEL = 3 -- PerspectiveUpright: 0 off, 1 auto, 2 guided, 3 level, 4 vertical, 5 full
+
+-- Asks for the space on each side (percent) and whether to straighten; nil if canceled.
+local function askOptions(context)
     local prefs = LrPrefs.prefsForPlugin()
     local props = LrBinding.makePropertyTable(context)
     props.margin = prefs.margin or DEFAULT_MARGIN
+    props.straighten = prefs.straighten ~= false
 
     local f = LrView.osFactory()
     local answer = LrDialogs.presentModalDialog {
@@ -44,19 +47,69 @@ local function askMargin(context)
                 f:static_text { title = "% of aircraft length" },
             },
             f:static_text { title = "Smaller = tighter crop. Default: " .. DEFAULT_MARGIN .. "%." },
+            f:checkbox {
+                title = "Straighten tilted photos (Transform > Level)",
+                value = LrView.bind "straighten",
+            },
         },
     }
     if answer ~= "ok" then return nil end
     local margin = math.floor((tonumber(props.margin) or DEFAULT_MARGIN) + 0.5)
     margin = math.max(0, math.min(MAX_MARGIN, margin))
     prefs.margin = margin
-    return margin
+    prefs.straighten = props.straighten and true or false
+    return margin, prefs.straighten
 end
 
-local function runEngine(items, folder, margin)
+-- Turns on Level where wanted. Photos with a Transform are also shown whole, because
+-- it can leave empty corners outside the current crop that the engine has to see.
+-- Returns the settings to put back, by photo. A photo with its own angle is left alone.
+local function straighten(catalog, photos, wanted, originals)
+    local changes = {}
+    for _, photo in ipairs(photos) do
+        local s = photo:getDevelopSettings()
+        local upright = s.PerspectiveUpright or 0
+        if s.EnableTransform == false then upright = 0 end
+        local level = wanted and upright == 0
+        if (s.CropAngle or 0) == 0 and (level or upright ~= 0) then
+            local change = { CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 }
+            local original = {
+                CropLeft = s.CropLeft or 0, CropTop = s.CropTop or 0,
+                CropRight = s.CropRight or 1, CropBottom = s.CropBottom or 1,
+            }
+            if level then
+                change.EnableTransform, change.PerspectiveUpright = true, LEVEL
+                original.EnableTransform = s.EnableTransform ~= false
+                original.PerspectiveUpright = s.PerspectiveUpright or 0
+            end
+            changes[#changes + 1] = { photo = photo, change = change, original = original }
+        end
+    end
+    if #changes == 0 then return end
+    Common.write(catalog, "Straighten photos", function()
+        for _, item in ipairs(changes) do
+            item.photo:applyDevelopSettings(item.change)
+        end
+    end)
+    for _, item in ipairs(changes) do
+        originals[item.photo] = item.original
+    end
+end
+
+local function putBack(catalog, originals)
+    if next(originals) == nil then return end
+    Common.write(catalog, "Undo straightening", function()
+        for photo, settings in pairs(originals) do
+            photo:applyDevelopSettings(settings)
+        end
+    end)
+end
+
+local function runEngine(items, folder, state)
     local lines = {}
     for id, item in ipairs(items) do
-        lines[#lines + 1] = Common.jobLine(id, item) .. "\t" .. Common.formatNumber(margin / 100)
+        lines[#lines + 1] = Common.jobLine(id, item) .. "\t" .. Common.formatNumber(state.margin / 100)
+            .. "\t" .. (state.originals[item.photo] and "1" or "0")
     end
     local rows = Common.runEngine("main.py", lines, folder, "The detector")
 
@@ -86,10 +139,11 @@ local function runEngine(items, folder, margin)
 end
 
 local function processBatch(catalog, photos, folder, progress, totals, state)
+    straighten(catalog, photos, state.straighten, state.originals)
     local rendered, failed = Common.export(photos, folder, progress, 3000)
     if progress:isCanceled() then return end
 
-    local results = #rendered > 0 and runEngine(rendered, folder, state.margin) or {}
+    local results = #rendered > 0 and runEngine(rendered, folder, state) or {}
     if progress:isCanceled() then return end
 
     local review = {}
@@ -112,8 +166,14 @@ local function processBatch(catalog, photos, folder, progress, totals, state)
     if #rendered > 0 or #review > 0 then
         Common.write(catalog, TITLE, function() -- one Undo step per batch
             for id, item in ipairs(rendered) do
-                if results[id].settings then
-                    item.photo:applyDevelopSettings(results[id].settings)
+                local settings = results[id].settings or state.originals[item.photo]
+                if settings then
+                    item.photo:applyDevelopSettings(settings)
+                end
+            end
+            for _, photo in ipairs(failed) do
+                if state.originals[photo] then
+                    photo:applyDevelopSettings(state.originals[photo])
                 end
             end
             if #review > 0 then
@@ -122,6 +182,7 @@ local function processBatch(catalog, photos, folder, progress, totals, state)
         end)
     end
 
+    state.originals = {} -- all finished
     totals.failed = totals.failed + #failed
     for id = 1, #rendered do
         local result = results[id]
@@ -168,7 +229,7 @@ LrFunctionContext.postAsyncTaskWithContext("Planespotter", function(context)
     local catalog = LrApplication.activeCatalog()
     if not catalog:getTargetPhoto() then return end -- else the whole filmstrip is "selected"
 
-    local margin = askMargin(context)
+    local margin, wantStraight = askOptions(context)
     if not margin then return end
 
     local folder = Common.join(LrPathUtils.getStandardFilePath("temp"),
@@ -188,7 +249,7 @@ LrFunctionContext.postAsyncTaskWithContext("Planespotter", function(context)
     local photos, videos, missing = Common.filterPhotos(catalog:getTargetPhotos())
     totals.videos, totals.missing = videos, missing
 
-    local state = { margin = margin }
+    local state = { margin = margin, straighten = wantStraight, originals = {} }
     for first = 1, #photos, BATCH_SIZE do
         if progress:isCanceled() then break end
         progress:setPortionComplete(first - 1, #photos)
@@ -200,10 +261,18 @@ LrFunctionContext.postAsyncTaskWithContext("Planespotter", function(context)
 
         local ok, message = LrTasks.pcall(processBatch,
             catalog, batch, folder, progress, totals, state)
+        -- After an error or Cancel, photos that were not cropped get their settings back.
+        local restored, problem = LrTasks.pcall(putBack, catalog, state.originals)
+        state.originals = {}
+        if not restored then
+            ok, message = false, (ok and "" or tostring(message) .. "\n")
+                .. "Straightening could not be undone (" .. tostring(problem)
+                .. "). Use Edit > Undo."
+        end
         if not ok then
             progress:done()
             LrDialogs.message(TITLE, tostring(message)
-                .. "\n\nThis batch and the remaining photos were not changed."
+                .. "\n\nThis batch and the remaining photos were not cropped."
                 .. "\nRun setup.ps1 again if this repeats. Log: " .. logPath
                 .. "\n\nBefore the error:\n" .. summary(totals, false), "critical")
             return

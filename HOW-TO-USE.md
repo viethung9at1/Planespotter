@@ -12,13 +12,20 @@ If the plugin was already added before an update, click `Reload Plug-in` in the 
 ## Crop photos
 1. Select one or more photos, in the Library grid or the filmstrip. Start with a few.
 2. Choose `File > Plug-in Extras > Crop aircraft to 16:9`.
-3. Set the space before and after the aircraft, then click `Crop`. Your last value is remembered.
+3. Set the space before and after the aircraft, choose whether to straighten tilted photos, then click `Crop`. Your last choices are remembered.
 4. Wait for the progress bar, then read the summary.
 5. Open the "Planespotter - Needs review" collection and check those photos.
 
 **Before using it on many photos:** the crop conversion has not yet been proven inside Lightroom. Try about 10 virtual copies first: landscape, portrait-orientation, mirrored, already cropped, straightened, too tight and no aircraft. Check the framing, the review collection and Undo.
 
 **What you get:** a 16:9 crop with the space you chose before the nose and after the tail, as a percentage of the aircraft's length (0 to 100%, normally 30%). The same amount is used on both sides. Head-on shots may have more side space so that the full height fits. An existing straighten angle is kept.
+
+**Straightening** uses Lightroom's own `Transform > Level`, so a photo that is not tilted should stay as it is. The crop avoids the empty white corners that turning leaves. Good to know:
+- Lightroom needs something level to go by, such as a horizon or buildings. Photos with only sky usually stay as they are.
+- A runway or fence seen at an angle can mislead it. Photos turned more than 3 degrees go to the review collection; look over the others too.
+- To undo it on one photo, set `Transform > Upright` to `Off`, then crop again with straightening unticked.
+- Photos that you straightened yourself with the crop angle are not touched.
+- If you also use Fix dark corners, run that first.
 
 | Space on each side | Aircraft fills about |
 |---|---|
@@ -36,6 +43,7 @@ To change a photo you already cropped, run the command again with another value.
 | Less than the space you chose on a side (for example "less than 30%") | Accept it, or adjust the crop by hand |
 | Crop under 1920 px wide | Check that it is sharp enough for your use |
 | Low confidence | Check that it framed an aircraft, not a bird |
+| Turned more than 3 degrees | Check that the horizon is really level |
 | Several aircraft | Check that the right one was framed |
 | No aircraft found, cut off, or cannot fit whole in 16:9 | Photo was not changed; crop it by hand |
 | Orientation unknown, or size does not match its crop settings | Photo was not changed; Lightroom gave unusable information |
@@ -61,7 +69,7 @@ So it is reliable for ordinary side views down to about 5%, and often works down
 A tiny aircraft also gives a tiny crop, flagged "under 1920 px wide".
 
 ## Undo (cropping)
-Press `Ctrl+Z` right after a run (once per batch of 20), or select the photos and use Reset Crop later. Reset Crop returns to the full photo, not to an earlier custom crop. Making the review collection is a separate Undo step.
+Press `Ctrl+Z` right after a run (once per batch of 20), or select the photos and use Reset Crop later. Reset Crop returns to the full photo, not to an earlier custom crop. Straightening and making the review collection are separate Undo steps.
 
 ## Fix dark corners
 

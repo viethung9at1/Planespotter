@@ -108,7 +108,8 @@ def find_frame(dimensions, orientation, crop, export_size):
     return None
 
 
-def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN):
+def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN,
+              limits=()):
     """Plan a 16:9 crop around an aircraft.
 
     box          (x0, y0, x1, y1) in export px
@@ -117,6 +118,7 @@ def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN):
     orientation  getDevelopSettings().orientation, may be empty or None
     crop         the current Crop
     margin       space wanted on each side, x aircraft length
+    limits       (nx, ny, c): the crop stays where nx * x + ny * y <= c, in export px
     """
     if orientation not in ORIENTATIONS:
         return Plan(reasons=["orientation unknown"])
@@ -158,6 +160,26 @@ def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN):
         c, s = abs(r[0][0]), abs(r[1][0])
         return (sw * c + sh * s) / 2, (sw * s + sh * c) / 2
 
+    # The limits in view coordinates, with (nx, ny) of length 1.
+    edges = []
+    for nx, ny, c in limits:
+        c -= nx * ew / 2 + ny * eh / 2
+        nx, ny = nx * ew / view_w, ny * eh / view_h
+        size_n = math.hypot(nx, ny)
+        edges.append((nx / size_n, ny / size_n, c / size_n))
+
+    def past(q, w, limit):
+        """How far the corners of a crop are past a limit (negative = inside)."""
+        nx, ny, c = limit
+        return nx * q[0] + ny * q[1] + (abs(nx) * w + abs(ny) * w / ASPECT) / 2 - c
+
+    def keep_visible(q, w):
+        """Move a crop centre inside each limit in turn."""
+        for limit in edges:
+            over = max(0.0, past(q, w, limit))
+            q = q[0] - limit[0] * over, q[1] - limit[1] * over
+        return q
+
     def clamp(v, lo, hi):
         return (lo + hi) / 2 if lo > hi else min(max(v, lo), hi)
 
@@ -170,10 +192,13 @@ def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN):
         for _ in range(500):  # alternate between the two constraints
             p = to_stored(q)
             inside = (clamp(p[0], ex, width - ex), clamp(p[1], ey, height - ey))
-            if math.dist(p, inside) < 0.01:
+            if math.dist(p, inside) < 0.01 and all(past(q, w, e) < 0.01 for e in edges):
                 return q
-            v = to_view(inside)
-            q = (clamp(v[0], x1 - w / 2, x0 + w / 2), clamp(v[1], y1 - h / 2, y0 + h / 2))
+            v = keep_visible(to_view(inside), w)
+            last, q = q, (clamp(v[0], x1 - w / 2, x0 + w / 2),
+                          clamp(v[1], y1 - h / 2, y0 + h / 2))
+            if math.dist(q, last) < 1e-4:
+                return None  # settled where the constraints cannot all be met
         return None
 
     target = max((1 + 2 * margin) * bw, ASPECT * (1 + 2 * VERTICAL_MARGIN) * bh)

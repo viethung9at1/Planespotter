@@ -4,7 +4,8 @@ usage: main.py JOB.tsv RESULT.tsv [--cpu]
 
 JOB columns:    id, image path, orientation, width, height,
                 CropLeft, CropTop, CropRight, CropBottom, CropAngle,
-                margin (optional: space on each side, x aircraft length)
+                margin (optional: space on each side, x aircraft length),
+                straightened (optional: 1 = may have empty white corners)
 RESULT columns: id, action (crop|keep), CropLeft, CropTop, CropRight,
                 CropBottom, CropAngle, review reasons (empty = none)
 Both are UTF-8, tab separated, with "." as the decimal mark.
@@ -15,9 +16,11 @@ import time
 
 from PIL import Image, ImageOps
 
+from blank import visible_area
 from detect import SURE_SCORE, Detector
 from geometry import MARGIN, Crop, Plan, plan_crop
 
+BIG_TURN = 3.0     # degrees; straightening by more than this is flagged
 SECOND_SIZE = 0.5  # a second aircraft at least this big (x main) is flagged
 
 
@@ -26,13 +29,17 @@ def process(detector, fields):
     dimensions = (float(fields[2]), float(fields[3]))
     crop = Crop(*(float(v) for v in fields[4:9]))
     margin = float(fields[9]) if len(fields) > 9 else MARGIN
+    straightened = len(fields) > 10 and fields[10] == "1"
     with Image.open(path) as opened:
         image = ImageOps.exif_transpose(opened).convert("RGB")
     found = detector.detect(image)
     if not found:
         return Plan(reasons=["no aircraft found"])
     score, box = found[0]
-    plan = plan_crop(box, image.size, dimensions, orientation, crop, margin)
+    limits, turned = visible_area(image) if straightened else ((), 0.0)
+    plan = plan_crop(box, image.size, dimensions, orientation, crop, margin, limits)
+    if turned > BIG_TURN:
+        plan.reasons.append("turned more than 3 degrees")
 
     def length(b):
         return max(b[2] - b[0], b[3] - b[1])

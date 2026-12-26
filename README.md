@@ -2,7 +2,7 @@
 
 A Lightroom Classic plugin for aircraft photos, with two commands:
 
-- **Crop aircraft to 16:9** finds the aircraft and crops around it, leaving the same space before the nose and after the tail. You choose how much: 0 to 100% of the aircraft's length, 30% by default.
+- **Crop aircraft to 16:9** finds the aircraft and crops around it, leaving the same space before the nose and after the tail. You choose how much: 0 to 100% of the aircraft's length, 30% by default. It can also straighten tilted photos with Lightroom's Level.
 - **Fix dark corners** evens out dark corners in clear sky, using the lens profile and the manual Vignetting sliders.
 
 Edits are ordinary Lightroom settings, so you can change or undo them. Photos that need checking go into a "Planespotter - Needs review" collection. Photos are processed on your PC and are not uploaded.
