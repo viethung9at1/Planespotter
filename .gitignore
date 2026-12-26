@@ -5,3 +5,7 @@ planespotter.lrplugin/engine/models/
 __pycache__/
 .pytest_cache/
 *.log
+
+# Calibration of the corner fix, measured per installation
+planespotter.lrplugin/engine/calibration/
+planespotter.lrplugin/engine/vignette_response.json

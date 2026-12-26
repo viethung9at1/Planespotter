@@ -38,3 +38,17 @@ def test_crop_flags_and_bad_photo(tmp_path, monkeypatch):
 def test_no_aircraft(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "Detector", main.Detector)
     assert run(tmp_path, [])[0][7] == "no aircraft found"
+
+
+def test_margin_column(tmp_path, monkeypatch):
+    photo = tmp_path / "a.jpg"
+    Image.new("RGB", (3000, 2000)).save(photo)
+    monkeypatch.setattr(main, "Detector", FakeDetector)
+    FakeDetector.found = [(0.9, (1000, 900, 2000, 1050))]
+    row = f"{photo}\tAB\t6000\t4000\t0\t0\t1\t1\t0"
+    job, result = tmp_path / "job.tsv", tmp_path / "result.tsv"
+    job.write_text(f"1\t{row}\n2\t{row}\t0.5000000000\n", encoding="utf-8")
+    main.main([str(job), str(result)])
+    rows = [line.split("\t") for line in result.read_text(encoding="utf-8").splitlines()]
+    widths = [(float(r[4]) - float(r[2])) * 3000 for r in rows]
+    assert [round(w) for w in widths] == [1600, 2000]  # default 30%, then 50%

@@ -91,6 +91,21 @@ def test_centred_has_30_percent_margins():
     assert "crop under 1920 px wide" in plan.reasons
 
 
+@pytest.mark.parametrize("margin", [0, 0.1, 0.5, 1])
+def test_chosen_margin(margin):
+    box = (2500, 1900, 3500, 2050)
+    plan = plan_crop(box, (W, H), (W, H), "AB", FULL, margin)
+    left, right = plan.crop.left * W, plan.crop.right * W
+    assert (2500 - left) / 1000 == pytest.approx(margin, abs=1e-3)
+    assert (right - 3500) / 1000 == pytest.approx(margin, abs=1e-3)
+    assert not any("space on a side" in reason for reason in plan.reasons)
+
+
+def test_chosen_margin_that_does_not_fit_is_named():
+    plan = plan_crop((1000, 1500, 5000, 2500), (W, H), (W, H), "AB", FULL, 0.5)
+    assert plan.reasons == ["less than 50% space on a side"]
+
+
 def test_off_centre_shifts_inside_and_flags():
     plan, after = run(mark=(100, 1850, 1600, 2150))
     assert plan.crop.left == pytest.approx(0, abs=1e-6)

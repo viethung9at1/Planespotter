@@ -3,7 +3,8 @@
 usage: main.py JOB.tsv RESULT.tsv [--cpu]
 
 JOB columns:    id, image path, orientation, width, height,
-                CropLeft, CropTop, CropRight, CropBottom, CropAngle
+                CropLeft, CropTop, CropRight, CropBottom, CropAngle,
+                margin (optional: space on each side, x aircraft length)
 RESULT columns: id, action (crop|keep), CropLeft, CropTop, CropRight,
                 CropBottom, CropAngle, review reasons (empty = none)
 Both are UTF-8, tab separated, with "." as the decimal mark.
@@ -15,7 +16,7 @@ import time
 from PIL import Image, ImageOps
 
 from detect import SURE_SCORE, Detector
-from geometry import Crop, Plan, plan_crop
+from geometry import MARGIN, Crop, Plan, plan_crop
 
 SECOND_SIZE = 0.5  # a second aircraft at least this big (x main) is flagged
 
@@ -24,13 +25,14 @@ def process(detector, fields):
     path, orientation = fields[0], fields[1]
     dimensions = (float(fields[2]), float(fields[3]))
     crop = Crop(*(float(v) for v in fields[4:9]))
+    margin = float(fields[9]) if len(fields) > 9 else MARGIN
     with Image.open(path) as opened:
         image = ImageOps.exif_transpose(opened).convert("RGB")
     found = detector.detect(image)
     if not found:
         return Plan(reasons=["no aircraft found"])
     score, box = found[0]
-    plan = plan_crop(box, image.size, dimensions, orientation, crop)
+    plan = plan_crop(box, image.size, dimensions, orientation, crop, margin)
 
     def length(b):
         return max(b[2] - b[0], b[3] - b[1])

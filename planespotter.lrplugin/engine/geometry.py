@@ -18,8 +18,8 @@ https://community.adobe.com/questions-675/sdk-computing-the-corners-of-a-crop-re
 import math
 from dataclasses import dataclass, field
 
-MARGIN = 0.30           # space before the nose / after the tail, x aircraft length
-MARGIN_TOLERANCE = 0.005  # do not flag 29.5%: within detector precision
+MARGIN = 0.30           # default space before the nose / after the tail, x aircraft length
+MARGIN_TOLERANCE = 0.005  # do not flag 29.5% when 30% is asked: detector precision
 VERTICAL_MARGIN = 0.10  # minimum space above and below, x aircraft height
 ASPECT = 16 / 9         # width / height of the displayed crop
 MIN_WIDTH = 1920        # full-resolution px; narrower crops are flagged
@@ -108,7 +108,7 @@ def find_frame(dimensions, orientation, crop, export_size):
     return None
 
 
-def plan_crop(box, export_size, dimensions, orientation, crop):
+def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN):
     """Plan a 16:9 crop around an aircraft.
 
     box          (x0, y0, x1, y1) in export px
@@ -116,6 +116,7 @@ def plan_crop(box, export_size, dimensions, orientation, crop):
     dimensions   getRawMetadata("dimensions") of the uncropped photo
     orientation  getDevelopSettings().orientation, may be empty or None
     crop         the current Crop
+    margin       space wanted on each side, x aircraft length
     """
     if orientation not in ORIENTATIONS:
         return Plan(reasons=["orientation unknown"])
@@ -175,7 +176,7 @@ def plan_crop(box, export_size, dimensions, orientation, crop):
             q = (clamp(v[0], x1 - w / 2, x0 + w / 2), clamp(v[1], y1 - h / 2, y0 + h / 2))
         return None
 
-    target = max((1 + 2 * MARGIN) * bw, ASPECT * (1 + 2 * VERTICAL_MARGIN) * bh)
+    target = max((1 + 2 * margin) * bw, ASPECT * (1 + 2 * VERTICAL_MARGIN) * bh)
     smallest = max(bw, ASPECT * bh)  # aircraft exactly fills the crop
     unit_x, unit_y = half_extent(1)
     largest = min(width / 2 / unit_x, height / 2 / unit_y)
@@ -189,9 +190,9 @@ def plan_crop(box, export_size, dimensions, orientation, crop):
         return Plan(reasons=["aircraft cannot fit whole in 16:9"])
 
     reasons = []
-    needed = (MARGIN - MARGIN_TOLERANCE) * bw
+    needed = (margin - MARGIN_TOLERANCE) * bw
     if x0 - (q[0] - w / 2) < needed or (q[0] + w / 2) - x1 < needed:
-        reasons.append("less than 30% space on a side")
+        reasons.append(f"less than {margin:.0%} space on a side")
     if w < MIN_WIDTH - 0.5:
         reasons.append("crop under 1920 px wide")
 
