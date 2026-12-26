@@ -1,0 +1,7 @@
+# Created by setup.ps1
+.venv/
+planespotter.lrplugin/engine/models/
+
+__pycache__/
+.pytest_cache/
+*.log

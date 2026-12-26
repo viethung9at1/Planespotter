@@ -1,0 +1,207 @@
+"""Crop maths. No Lightroom or image library dependency.
+
+Lightroom crop settings, per John R. Ellis, "SDK: Computing the corners of a
+crop rectangle" (Adobe community, June 2022, script crop-corners.lua):
+https://community.adobe.com/questions-675/sdk-computing-the-corners-of-a-crop-rectangle-962108
+
+* CropLeft/Top and CropRight/Bottom are the upper-left and lower-right corners of
+  the crop rectangle, normalised to the stored (not yet oriented, "AB") image,
+  origin upper-left.
+* The rectangle is rotated about its centre by CropAngle, positive = clockwise
+  (on screen, with y pointing down).
+* orientation is two letters naming the stored corners that end up at the bottom
+  left and bottom right of the displayed photo (A = stored lower left, B = lower
+  right, C = upper right, D = upper left).
+* getRawMetadata("dimensions") is in the displayed orientation; the script swaps
+  it for 90-degree orientations. find_frame() checks this against the export.
+"""
+import math
+from dataclasses import dataclass, field
+
+MARGIN = 0.30           # space before the nose / after the tail, x aircraft length
+MARGIN_TOLERANCE = 0.005  # do not flag 29.5%: within detector precision
+VERTICAL_MARGIN = 0.10  # minimum space above and below, x aircraft height
+ASPECT = 16 / 9         # width / height of the displayed crop
+MIN_WIDTH = 1920        # full-resolution px; narrower crops are flagged
+EDGE_TOLERANCE = 3      # export px; a box this close to the border is cut off
+
+# Matrix taking a vector in the stored frame to the displayed frame.
+ORIENTATIONS = {
+    "AB": ((1, 0), (0, 1)),    # normal
+    "BC": ((0, -1), (1, 0)),   # rotated 90 clockwise
+    "CD": ((-1, 0), (0, -1)),  # rotated 180
+    "DA": ((0, 1), (-1, 0)),   # rotated 270 clockwise
+    "BA": ((-1, 0), (0, 1)),   # the four above, then mirrored left-right
+    "CB": ((0, 1), (1, 0)),
+    "DC": ((1, 0), (0, -1)),
+    "AD": ((0, -1), (-1, 0)),
+}
+
+
+@dataclass
+class Crop:
+    left: float
+    top: float
+    right: float
+    bottom: float
+    angle: float = 0.0
+
+
+@dataclass
+class Plan:
+    crop: Crop = None                            # None = leave the photo unchanged
+    reasons: list = field(default_factory=list)  # why it needs review
+
+
+def _apply(m, x, y):
+    return m[0][0] * x + m[0][1] * y, m[1][0] * x + m[1][1] * y
+
+
+def _transpose(m):
+    return (m[0][0], m[1][0]), (m[0][1], m[1][1])
+
+
+def _rotation(degrees):
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return (c, -s), (s, c)
+
+
+def _swap_if_rotated(m, w, h):
+    """Size of a w x h rectangle after orientation m (the same both ways)."""
+    return (h, w) if m[0][0] == 0 else (w, h)
+
+
+def crop_rect(crop, width, height):
+    """Centre and unrotated size, in stored full-resolution px, of a crop."""
+    x0, y0 = crop.left * width, crop.top * height
+    x1, y1 = crop.right * width, crop.bottom * height
+    w, h = _apply(_rotation(-crop.angle), x1 - x0, y1 - y0)
+    return ((x0 + x1) / 2, (y0 + y1) / 2), (w, h)
+
+
+def corners(crop, width, height):
+    """The four corners (UL, UR, LR, LL) in stored full-resolution px."""
+    (cx, cy), (w, h) = crop_rect(crop, width, height)
+    r = _rotation(crop.angle)
+    result = []
+    for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        dx, dy = _apply(r, sx * w / 2, sy * h / 2)
+        result.append((cx + dx, cy + dy))
+    return result
+
+
+def find_frame(dimensions, orientation, crop, export_size):
+    """Stored-frame (width, height) that agrees with the export's shape, or None."""
+    m = ORIENTATIONS[orientation]
+    expected = export_size[0] / export_size[1]
+    candidates = [_swap_if_rotated(m, *dimensions)]
+    if m[0][0] == 0:  # 90 degrees: in case dimensions is already the stored frame
+        candidates.append(tuple(dimensions))
+    for width, height in candidates:
+        _, size = crop_rect(crop, width, height)
+        if size[0] <= 0 or size[1] <= 0:
+            continue
+        w, h = _swap_if_rotated(m, *size)
+        # 1% plus one pixel of export rounding
+        if abs(w / h / expected - 1) <= 0.01 + 1 / min(export_size):
+            return width, height
+    return None
+
+
+def plan_crop(box, export_size, dimensions, orientation, crop):
+    """Plan a 16:9 crop around an aircraft.
+
+    box          (x0, y0, x1, y1) in export px
+    export_size  (width, height) of the export, which shows the current crop
+    dimensions   getRawMetadata("dimensions") of the uncropped photo
+    orientation  getDevelopSettings().orientation, may be empty or None
+    crop         the current Crop
+    """
+    if orientation not in ORIENTATIONS:
+        return Plan(reasons=["orientation unknown"])
+    frame = find_frame(dimensions, orientation, crop, export_size)
+    if frame is None:
+        return Plan(reasons=["photo size does not match its crop settings"])
+
+    ew, eh = export_size
+    if (box[0] <= EDGE_TOLERANCE or box[1] <= EDGE_TOLERANCE
+            or box[2] >= ew - EDGE_TOLERANCE or box[3] >= eh - EDGE_TOLERANCE):
+        return Plan(reasons=["aircraft cut off at the edge"])
+
+    m = ORIENTATIONS[orientation]
+    mt = _transpose(m)
+    r = _rotation(crop.angle)
+    r_inv = _rotation(-crop.angle)
+    width, height = frame
+    centre, size = crop_rect(crop, width, height)
+
+    # "View" coordinates: the displayed, straightened photo in full-res px,
+    # with the origin at the centre of the current crop.
+    view_w, view_h = _swap_if_rotated(m, *size)
+    x0 = (box[0] / ew - 0.5) * view_w
+    x1 = (box[2] / ew - 0.5) * view_w
+    y0 = (box[1] / eh - 0.5) * view_h
+    y1 = (box[3] / eh - 0.5) * view_h
+    bw, bh = x1 - x0, y1 - y0
+
+    def to_stored(q):
+        dx, dy = _apply(r, *_apply(mt, *q))
+        return centre[0] + dx, centre[1] + dy
+
+    def to_view(p):
+        return _apply(m, *_apply(r_inv, p[0] - centre[0], p[1] - centre[1]))
+
+    def half_extent(w):
+        """Half size of the upright box around a rotated crop of view width w."""
+        sw, sh = _swap_if_rotated(m, w, w / ASPECT)
+        c, s = abs(r[0][0]), abs(r[1][0])
+        return (sw * c + sh * s) / 2, (sw * s + sh * c) / 2
+
+    def clamp(v, lo, hi):
+        return (lo + hi) / 2 if lo > hi else min(max(v, lo), hi)
+
+    def place(w):
+        """Crop centre nearest the aircraft that keeps the aircraft inside the
+        crop and the crop inside the photo; None if there is none."""
+        h = w / ASPECT
+        ex, ey = half_extent(w)
+        q = ((x0 + x1) / 2, (y0 + y1) / 2)
+        for _ in range(500):  # alternate between the two constraints
+            p = to_stored(q)
+            inside = (clamp(p[0], ex, width - ex), clamp(p[1], ey, height - ey))
+            if math.dist(p, inside) < 0.01:
+                return q
+            v = to_view(inside)
+            q = (clamp(v[0], x1 - w / 2, x0 + w / 2), clamp(v[1], y1 - h / 2, y0 + h / 2))
+        return None
+
+    target = max((1 + 2 * MARGIN) * bw, ASPECT * (1 + 2 * VERTICAL_MARGIN) * bh)
+    smallest = max(bw, ASPECT * bh)  # aircraft exactly fills the crop
+    unit_x, unit_y = half_extent(1)
+    largest = min(width / 2 / unit_x, height / 2 / unit_y)
+    w = min(target, largest)
+    q = place(w) if w >= smallest - 0.5 else None
+    step = (w - smallest) / 200
+    while q is None and step > 0 and w - step >= smallest - 0.5:
+        w -= step
+        q = place(w)
+    if q is None:
+        return Plan(reasons=["aircraft cannot fit whole in 16:9"])
+
+    reasons = []
+    needed = (MARGIN - MARGIN_TOLERANCE) * bw
+    if x0 - (q[0] - w / 2) < needed or (q[0] + w / 2) - x1 < needed:
+        reasons.append("less than 30% space on a side")
+    if w < MIN_WIDTH - 0.5:
+        reasons.append("crop under 1920 px wide")
+
+    px, py = to_stored(q)
+    sw, sh = _swap_if_rotated(m, w, w / ASPECT)
+    dx, dy = _apply(r, sw / 2, sh / 2)
+
+    def unit(v):
+        return min(max(v, 0.0), 1.0)  # remove floating-point noise at the edges
+
+    return Plan(Crop(unit((px - dx) / width), unit((py - dy) / height),
+                     unit((px + dx) / width), unit((py + dy) / height),
+                     crop.angle), reasons)

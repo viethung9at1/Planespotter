@@ -1,0 +1,40 @@
+from PIL import Image
+
+import main
+
+
+class FakeDetector:
+    device = "fake"
+    found = []
+
+    def __init__(self, gpu=True):
+        pass
+
+    def detect(self, image):
+        return self.found
+
+
+def run(tmp_path, found):
+    photo = tmp_path / "Flügzeug ✈.jpg"
+    Image.new("RGB", (3000, 2000)).save(photo)
+    job, result = tmp_path / "job.tsv", tmp_path / "result.tsv"
+    job.write_text(f"7\t{photo}\tAB\t6000\t4000\t0\t0\t1\t1\t0\n"
+                   f"8\t{tmp_path / 'missing.jpg'}\tAB\t6000\t4000\t0\t0\t1\t1\t0\n",
+                   encoding="utf-8")
+    FakeDetector.found = found
+    main.Detector = FakeDetector
+    main.main([str(job), str(result)])
+    return [line.split("\t") for line in result.read_text(encoding="utf-8").splitlines()]
+
+
+def test_crop_flags_and_bad_photo(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "Detector", main.Detector)
+    rows = run(tmp_path, [(0.4, (1000, 800, 2000, 1200)), (0.4, (100, 100, 700, 300))])
+    assert rows[0][:2] == ["7", "crop"] and len(rows[0]) == 8
+    assert rows[0][7] == "low confidence; several aircraft"
+    assert rows[1] == ["8", "keep", "", "", "", "", "", "could not be analysed"]
+
+
+def test_no_aircraft(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "Detector", main.Detector)
+    assert run(tmp_path, [])[0][7] == "no aircraft found"
