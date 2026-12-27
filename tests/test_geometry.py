@@ -207,3 +207,87 @@ def test_dimensions_in_either_frame_are_accepted():
 def test_unknown_orientation_is_left_unchanged(orientation):
     plan = plan_crop((100, 100, 500, 300), (3000, 2000), (W, H), orientation, FULL)
     assert plan.crop is None and plan.reasons == ["orientation unknown"]
+
+
+OFF_CENTRE = "fuselage not centered vertically"
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+@pytest.mark.parametrize("angle", [0, 0.3, 3.5, -7])
+@pytest.mark.parametrize("height", [0.3, 0.75])
+def test_fuselage_on_the_centre_line(orientation, angle, height):
+    current = Crop(0.1, 0.1, 0.9, 0.85, angle)
+    w, h = visual_size(orientation, 600, 300)
+    stored = np.zeros((H, W), np.uint8)
+    stored[1800:1800 + h, 2600:2600 + w] = 200
+    export = render(stored, orientation, current)
+    size = (export.shape[1], export.shape[0])
+    x0, y0, x1, y1 = marked_box(export)
+    middle = y0 + height * (y1 - y0)
+    plan = plan_crop((x0, y0, x1, y1), size, visual_size(orientation, W, H),
+                     orientation, current, middle=middle)
+    assert plan.crop is not None and OFF_CENTRE not in plan.reasons
+    assert_inside(plan.crop, W, H)
+
+    # a line at the fuselage, drawn in the export, turned back into the stored image
+    centre, size_now = crop_rect(current, W, H)
+    view_h = size_now[0] if ORIENTATIONS[orientation][0][0] == 0 else size_now[1]
+    (cx, cy), _ = crop_rect(plan.crop, W, H)
+    m = ORIENTATIONS[orientation]
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    dx, dy = cx - centre[0], cy - centre[1]
+    level = c * dx + s * dy, -s * dx + c * dy
+    shown_y = m[1][0] * level[0] + m[1][1] * level[1]
+    assert shown_y == pytest.approx((middle / size[1] - 0.5) * view_h, abs=0.1)
+
+    after = render(stored, orientation, plan.crop)
+    ax0, ay0, ax1, ay1 = marked_box(after)
+    assert ax0 > 0 and ay0 > 0 and ax1 < after.shape[1] and ay1 < after.shape[0]
+
+
+def edges_of(crop):
+    return crop.left * W, crop.top * H, crop.right * W, crop.bottom * H
+
+
+@pytest.mark.parametrize("box,middle", [((2500, 100, 3500, 600), 400),
+                                        ((2500, 3400, 3500, 3900), 3600)])
+def test_near_top_or_bottom_is_tightened(box, middle):
+    plan = plan_crop(box, (W, H), (W, H), "AB", FULL, middle=middle)
+    left, top, right, bottom = edges_of(plan.crop)
+    assert (top + bottom) / 2 == pytest.approx(middle, abs=0.1)
+    assert right - left == pytest.approx(ASPECT * 800, abs=0.1)  # not 1600, as asked
+    assert plan.reasons == ["less than 30% space on a side", "crop under 1920 px wide"]
+
+
+def test_tightened_above_and_below_only_is_flagged():
+    plan = plan_crop((2800, 60, 3200, 1060), (W, H), (W, H), "AB", FULL, middle=560)
+    _, top, _, bottom = edges_of(plan.crop)
+    assert (top, bottom) == pytest.approx((0, 1120), abs=0.1)
+    assert plan.reasons == ["less than 10% space above or below"]
+
+
+def test_impossible_to_centre_is_off_centre_and_flagged():
+    box = (1000, 10, 5000, 2000)
+    plan = plan_crop(box, (W, H), (W, H), "AB", FULL, middle=100)
+    left, top, right, bottom = edges_of(plan.crop)
+    assert left <= box[0] and top <= box[1] and right >= box[2] and bottom >= box[3]
+    assert (top + bottom) / 2 > 1000
+    assert OFF_CENTRE in plan.reasons
+
+
+def test_fin_and_gear_are_never_cut_off():
+    rng = np.random.default_rng(3)
+    for _ in range(300):
+        bw, bh = rng.uniform(100, 4000), rng.uniform(50, 2000)
+        x0, y0 = rng.uniform(5, W - 5 - bw), rng.uniform(5, H - 5 - bh)
+        middle = y0 + rng.uniform(0, 1) * bh
+        plan = plan_crop((x0, y0, x0 + bw, y0 + bh), (W, H), (W, H), "AB", FULL,
+                         rng.uniform(0, 1), middle=middle)
+        if plan.crop is None:
+            continue
+        left, top, right, bottom = edges_of(plan.crop)
+        assert left <= x0 + 0.5 and top <= y0 + 0.5
+        assert right >= x0 + bw - 0.5 and bottom >= y0 + bh - 0.5
+        assert_inside(plan.crop, W, H)
+        if OFF_CENTRE not in plan.reasons:
+            assert (top + bottom) / 2 == pytest.approx(middle, abs=0.1)

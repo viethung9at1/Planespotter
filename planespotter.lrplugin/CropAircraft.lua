@@ -224,7 +224,7 @@ end
 LrFunctionContext.postAsyncTaskWithContext("Planespotter", function(context)
     LrDialogs.attachErrorDialogToFunctionContext(context)
 
-    if not Common.checkSetUp(TITLE) then return end
+    if not Common.checkSetUp(TITLE, "rfdetr-seg-small.onnx") then return end
 
     local catalog = LrApplication.activeCatalog()
     if not catalog:getTargetPhoto() then return end -- else the whole filmstrip is "selected"

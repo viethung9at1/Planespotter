@@ -108,9 +108,33 @@ def find_frame(dimensions, orientation, crop, export_size):
     return None
 
 
+def _widest(limits):
+    """(w, lo, hi): the largest width w allowed by the limits (a, b, c), meaning
+    a * x + b * w <= c, and the range of x at that width; None if there is none."""
+    lower = [limit for limit in limits if limit[0] < -1e-9]
+    upper = [limit for limit in limits if limit[0] > 1e-9]
+    widths = [(b, c) for a, b, c in limits if abs(a) <= 1e-9]
+    widths += [(u[0] * l[1] - l[0] * u[1], u[0] * l[2] - l[0] * u[2])  # x cancels out
+               for l in lower for u in upper]
+    least, most = 0.0, math.inf
+    for b, c in widths:
+        if b > 1e-9:
+            most = min(most, c / b)
+        elif b < -1e-9:
+            least = max(least, c / b)
+        elif c < 0:
+            return None
+    if least > most or math.isinf(most):
+        return None
+    lo = max((c - b * most) / a for a, b, c in lower)
+    hi = min((c - b * most) / a for a, b, c in upper)
+    return most, lo, hi
+
+
 def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN,
-              limits=()):
-    """Plan a 16:9 crop around an aircraft.
+              limits=(), middle=None):
+    """Plan a 16:9 crop around an aircraft, with the fuselage on its horizontal
+    centre line.
 
     box          (x0, y0, x1, y1) in export px
     export_size  (width, height) of the export, which shows the current crop
@@ -119,6 +143,7 @@ def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN,
     crop         the current Crop
     margin       space wanted on each side, x aircraft length
     limits       (nx, ny, c): the crop stays where nx * x + ny * y <= c, in export px
+    middle       height of the fuselage's centre in export px; None = the box centre
     """
     if orientation not in ORIENTATIONS:
         return Plan(reasons=["orientation unknown"])
@@ -146,6 +171,8 @@ def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN,
     y0 = (box[1] / eh - 0.5) * view_h
     y1 = (box[3] / eh - 0.5) * view_h
     bw, bh = x1 - x0, y1 - y0
+    fy = (y0 + y1) / 2 if middle is None else min(max((middle / eh - 0.5) * view_h, y0), y1)
+    reach = max(fy - y0, y1 - fy)  # from the fuselage to the farther of top and bottom
 
     def to_stored(q):
         dx, dy = _apply(r, *_apply(mt, *q))
@@ -183,12 +210,31 @@ def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN,
     def clamp(v, lo, hi):
         return (lo + hi) / 2 if lo > hi else min(max(v, lo), hi)
 
+    def centred(target, smallest):
+        """(w, q): the widest crop up to `target` whose centre line is at the
+        fuselage, or None."""
+        p = to_stored((0, fy))
+        d = to_stored((1, fy))[0] - p[0], to_stored((1, fy))[1] - p[1]
+        unit = half_extent(1)
+        rules = [(0, 1, target),
+                 (-1, -0.5, -x1 + 0.01), (1, -0.5, x0 + 0.01)]  # aircraft inside
+        for i, size_i in enumerate((width, height)):  # crop inside the photo
+            rules.append((-d[i], unit[i], p[i] + 0.01))
+            rules.append((d[i], unit[i], size_i - p[i] + 0.01))
+        for nx, ny, c in edges:
+            rules.append((nx, (abs(nx) + abs(ny) / ASPECT) / 2, c - ny * fy + 0.01))
+        best = _widest(rules)
+        if best is None or best[0] < smallest - 0.5:
+            return None
+        w, lo, hi = best
+        return w, (clamp((x0 + x1) / 2, lo, hi), fy)
+
     def place(w):
         """Crop centre nearest the aircraft that keeps the aircraft inside the
         crop and the crop inside the photo; None if there is none."""
         h = w / ASPECT
         ex, ey = half_extent(w)
-        q = ((x0 + x1) / 2, (y0 + y1) / 2)
+        q = ((x0 + x1) / 2, clamp(fy, y1 - h / 2, y0 + h / 2))
         for _ in range(500):  # alternate between the two constraints
             p = to_stored(q)
             inside = (clamp(p[0], ex, width - ex), clamp(p[1], ey, height - ey))
@@ -201,23 +247,38 @@ def plan_crop(box, export_size, dimensions, orientation, crop, margin=MARGIN,
                 return None  # settled where the constraints cannot all be met
         return None
 
-    target = max((1 + 2 * margin) * bw, ASPECT * (1 + 2 * VERTICAL_MARGIN) * bh)
-    smallest = max(bw, ASPECT * bh)  # aircraft exactly fills the crop
-    unit_x, unit_y = half_extent(1)
-    largest = min(width / 2 / unit_x, height / 2 / unit_y)
-    w = min(target, largest)
-    q = place(w) if w >= smallest - 0.5 else None
-    step = (w - smallest) / 200
-    while q is None and step > 0 and w - step >= smallest - 0.5:
-        w -= step
-        q = place(w)
-    if q is None:
-        return Plan(reasons=["aircraft cannot fit whole in 16:9"])
+    wide = (1 + 2 * margin) * bw
+    # room for the fin and the gear on both sides of a centred fuselage
+    target = max(wide, ASPECT * 2 * (reach + VERTICAL_MARGIN * bh))
+    off_centre = False
+    found = centred(target, max(bw, ASPECT * 2 * reach))
+    if found:
+        w, q = found
+    else:  # no size can centre the fuselage: keep the whole aircraft in the crop
+        off_centre = True
+        target = max(wide, ASPECT * (1 + 2 * VERTICAL_MARGIN) * bh)
+        smallest = max(bw, ASPECT * bh)  # aircraft exactly fills the crop
+        unit_x, unit_y = half_extent(1)
+        largest = min(width / 2 / unit_x, height / 2 / unit_y)
+        w = min(target, largest)
+        q = place(w) if w >= smallest - 0.5 else None
+        step = (w - smallest) / 200
+        while q is None and step > 0 and w - step >= smallest - 0.5:
+            w -= step
+            q = place(w)
+        if q is None:
+            return Plan(reasons=["aircraft cannot fit whole in 16:9"])
 
     reasons = []
     needed = (margin - MARGIN_TOLERANCE) * bw
     if x0 - (q[0] - w / 2) < needed or (q[0] + w / 2) - x1 < needed:
         reasons.append(f"less than {margin:.0%} space on a side")
+    elif w < target - 0.5:  # tightened, but only the space above or below is short
+        needed = (VERTICAL_MARGIN - MARGIN_TOLERANCE) * bh
+        if y0 - (q[1] - w / ASPECT / 2) < needed or (q[1] + w / ASPECT / 2) - y1 < needed:
+            reasons.append(f"less than {VERTICAL_MARGIN:.0%} space above or below")
+    if off_centre:
+        reasons.append("fuselage not centered vertically")
     if w < MIN_WIDTH - 0.5:
         reasons.append("crop under 1920 px wide")
 

@@ -3,7 +3,7 @@
 Three commands: **Crop aircraft to 16:9**, **Fix dark corners** and **Apply Auto color**. Find them under `File > Plug-in Extras` in any module (including Develop), or `Library > Plug-in Extras` in the Library module. They are independent; run any of them.
 
 ## Install (once)
-1. In PowerShell, run: `powershell -ExecutionPolicy Bypass -File d:\Coding\Planespotter\setup.ps1`. It needs Python 3.12 and internet access to download the detector (about 114 MB) and packages.
+1. In PowerShell, run: `powershell -ExecutionPolicy Bypass -File d:\Coding\Planespotter\setup.ps1`. It needs Python 3.12 and internet access to download two models (about 238 MB) and packages. If you installed an earlier version, run it again: cropping needs the second model.
 2. In Lightroom Classic, open `File > Plug-in Manager`, click `Add`, and choose `d:\Coding\Planespotter\planespotter.lrplugin`.
 3. Check that the plugin shows as enabled. Keep the folder where it is; if you move it, run setup and add it again.
 
@@ -19,6 +19,8 @@ If the plugin was already added before an update, click `Reload Plug-in` in the 
 **Before using it on many photos:** the crop conversion has not yet been proven inside Lightroom. Try about 10 virtual copies first: landscape, portrait-orientation, mirrored, already cropped, straightened, too tight and no aircraft. Check the framing, the review collection and Undo.
 
 **What you get:** a 16:9 crop with the space you chose before the nose and after the tail, as a percentage of the aircraft's length (0 to 100%, normally 30%). The same amount is used on both sides. Head-on shots may have more side space so that the full height fits. An existing straighten angle is kept.
+
+**Up and down,** the middle of the fuselage (halfway along its length and depth) is put on the centre line of the crop. The fin, wings and landing gear are not counted, but are never cut off; to fit them on both sides the crop can be wider than usual. If the aircraft is near the top or bottom of the photo, the crop is made tighter so that the fuselage is still centred. If no crop that holds the whole aircraft can centre it, it is cropped off centre. Both cases go to the review collection. The fuselage height is estimated from an outline of the aircraft, so it can be a few percent of the picture height off, most often a little low.
 
 **Straightening** uses Lightroom's own `Transform > Level`, so a photo that is not tilted should stay as it is. The crop avoids the empty white corners that turning leaves. Good to know:
 - Lightroom needs something level to go by, such as a horizon or buildings. Photos with only sky usually stay as they are.
@@ -41,6 +43,9 @@ To change a photo you already cropped, run the command again with another value.
 | Reason | What to do |
 |---|---|
 | Less than the space you chose on a side (for example "less than 30%") | Accept it, or adjust the crop by hand |
+| Less than 10% space above or below | The crop was tightened to centre the fuselage. Accept it, or adjust by hand |
+| Fuselage not centered vertically | There was no room to centre it. Adjust by hand if it matters |
+| Fuselage not found | The middle of the whole aircraft, fin and gear included, was centred instead. Check it |
 | Crop under 1920 px wide | Check that it is sharp enough for your use |
 | Low confidence | Check that it framed an aircraft, not a bird |
 | Turned more than 3 degrees | Check that the horizon is really level |
@@ -198,7 +203,7 @@ If Apply Auto color stops during Auto or Denoise, the message names the photo. T
 For the other commands, run `setup.ps1` again, then check the log path shown in the error message (`planespotter.log` in your temp folder).
 
 ## Credits
-Detector: RF-DETR Small by Roboflow (Apache-2.0), COCO weights, ONNX conversion from https://huggingface.co/open-noodle/rfdetr-small at revision `2273529e3faaf306659186df6da4333bc2a763dc`. Photos are processed on this PC and are not sent anywhere.
+Detector: RF-DETR Small by Roboflow (Apache-2.0), COCO weights, ONNX conversion from https://huggingface.co/open-noodle/rfdetr-small at revision `2273529e3faaf306659186df6da4333bc2a763dc`. Outline model, used for cropping: RF-DETR Seg Small by Roboflow (Apache-2.0), COCO weights, ONNX conversion from https://huggingface.co/Younicorn/rf-detr-seg-small-ONNX at revision `6d296b3922367529922291eb5497791f6e1ee40a`. Photos are processed on this PC and are not sent anywhere.
 
 ## Tests
 `planespotter.lrplugin\.venv\Scripts\python.exe -m pytest tests`, run from `d:\Coding\Planespotter`.

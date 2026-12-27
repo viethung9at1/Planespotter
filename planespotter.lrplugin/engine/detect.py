@@ -1,4 +1,6 @@
-"""Aircraft detector: RF-DETR Small (COCO) through ONNX Runtime."""
+"""Aircraft detector: RF-DETR Small (COCO) through ONNX Runtime.
+
+Model is also used by fuselage.py for the outline."""
 import ctypes
 import sys
 import uuid
@@ -95,9 +97,13 @@ def tile_starts(length, tile):
     return [round(i * (length - tile) / (count - 1)) for i in range(count)]
 
 
-class Detector:
-    def __init__(self, gpu=True, model=MODEL):
-        self.model = str(model)
+class Model:
+    """An RF-DETR model with a square input, on the GPU if it works, else the CPU."""
+
+    def __init__(self, path, size, outputs, gpu=True):
+        self.model = str(path)
+        self.size = size
+        self.outputs = outputs
         self.session = None
         if gpu and "DmlExecutionProvider" in ort.get_available_providers():
             try:
@@ -110,7 +116,7 @@ class Detector:
                     providers=[("DmlExecutionProvider", {"device_id": index}),
                                "CPUExecutionProvider"])
                 self.device = f"GPU (DirectML, adapter {index}: {name})"
-                self._infer(np.zeros((1, 3, SIZE, SIZE), np.float32))
+                self._infer(np.zeros((1, 3, size, size), np.float32))
             except Exception as error:
                 print(f"GPU failed, using CPU: {error}", file=sys.stderr)
                 self.session = None
@@ -122,25 +128,39 @@ class Detector:
         self.device = "CPU"
 
     def _infer(self, tensor):
-        return self.session.run(["dets", "labels"], {"input": tensor})
+        return self.session.run(self.outputs, {self.session.get_inputs()[0].name: tensor})
 
-    def _run(self, image, region):
-        """(score, box) for the aircraft seen in a region of the image."""
-        left, top, right, bottom = region
-        small = image.resize((SIZE, SIZE), Image.BILINEAR, box=region)
+    def run(self, image, region):
+        """The model's outputs for a region of an RGB image."""
+        small = image.resize((self.size, self.size), Image.BILINEAR, box=region)
         tensor = ((np.asarray(small, np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)[None]
         try:
-            dets, logits = self._infer(tensor)
+            return self._infer(tensor)
         except Exception as error:
             if self.device == "CPU":
                 raise
             print(f"GPU failed while running, using CPU: {error}", file=sys.stderr)
             self._use_cpu()
-            dets, logits = self._infer(tensor)
-        scores = 1 / (1 + np.exp(-logits[0]))
-        airplane = scores[:, AIRPLANE]
-        # must be the model's first choice, so that a likelier bird is not taken
-        keep = (airplane >= MIN_SCORE) & (airplane >= scores.max(axis=1))
+            return self._infer(tensor)
+
+
+def airplanes(logits):
+    """(queries that see an aircraft, the aircraft score of every query)."""
+    scores = 1 / (1 + np.exp(-logits))
+    airplane = scores[:, AIRPLANE]
+    # must be the model's first choice, so that a likelier bird is not taken
+    return (airplane >= MIN_SCORE) & (airplane >= scores.max(axis=1)), airplane
+
+
+class Detector(Model):
+    def __init__(self, gpu=True, model=MODEL):
+        super().__init__(model, SIZE, ["dets", "labels"], gpu)
+
+    def _run(self, image, region):
+        """(score, box) for the aircraft seen in a region of the image."""
+        left, top, right, bottom = region
+        dets, logits = self.run(image, region)
+        keep, airplane = airplanes(logits[0])
         w, h = right - left, bottom - top
         found = []
         for (cx, cy, bw, bh), score in zip(dets[0][keep], airplane[keep]):

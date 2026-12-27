@@ -45,11 +45,18 @@ function Common.clearFolder(folder)
 end
 
 -- Shows a message and returns false if setup.ps1 has not been run.
-function Common.checkSetUp(title)
-    if LrFileUtils.exists(python) and LrFileUtils.exists(model) then return true end
-    LrDialogs.message(title, "Planespotter is not set up. Run setup.ps1, then try again.\n\n"
-        .. "Missing: " .. (LrFileUtils.exists(python) and model or python), "critical")
-    return false
+-- `extraModel` is a second model file that the command needs.
+function Common.checkSetUp(title, extraModel)
+    local needed = { python, model }
+    if extraModel then needed[#needed + 1] = Common.join(_PLUGIN.path, "engine", "models", extraModel) end
+    for _, path in ipairs(needed) do
+        if not LrFileUtils.exists(path) then
+            LrDialogs.message(title, "Planespotter is not set up. Run setup.ps1, then try again.\n\n"
+                .. "Missing: " .. path, "critical")
+            return false
+        end
+    end
+    return true
 end
 
 -- The photos that can be exported, and how many videos and missing files were left out.

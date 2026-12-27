@@ -16,15 +16,17 @@ import time
 
 from PIL import Image, ImageOps
 
+import fuselage
 from blank import visible_area
 from detect import SURE_SCORE, Detector
+from fuselage import Outliner
 from geometry import MARGIN, Crop, Plan, plan_crop
 
 BIG_TURN = 3.0     # degrees; straightening by more than this is flagged
 SECOND_SIZE = 0.5  # a second aircraft at least this big (x main) is flagged
 
 
-def process(detector, fields):
+def process(detector, outliner, fields):
     path, orientation = fields[0], fields[1]
     dimensions = (float(fields[2]), float(fields[3]))
     crop = Crop(*(float(v) for v in fields[4:9]))
@@ -37,7 +39,15 @@ def process(detector, fields):
         return Plan(reasons=["no aircraft found"])
     score, box = found[0]
     limits, turned = visible_area(image) if straightened else ((), 0.0)
-    plan = plan_crop(box, image.size, dimensions, orientation, crop, margin, limits)
+    outline = outliner.outline(image, box)
+    middle = None
+    if outline:
+        mask, (_, top, _, bottom) = outline
+        middle = top + fuselage.middle(mask) * (bottom - top) / mask.shape[0]
+    plan = plan_crop(box, image.size, dimensions, orientation, crop, margin, limits,
+                     middle)
+    if not outline:
+        plan.reasons.append("fuselage not found")
     if turned > BIG_TURN:
         plan.reasons.append("turned more than 3 degrees")
 
@@ -66,11 +76,13 @@ def main(argv):
         rows = [line.rstrip("\r\n").split("\t") for line in job if line.strip()]
     detector = Detector(gpu="--cpu" not in argv)
     print(f"Detector running on {detector.device}", flush=True)
+    outliner = Outliner(gpu="--cpu" not in argv)
+    print(f"Outline model running on {outliner.device}", flush=True)
     lines = []
     for row in rows:
         started = time.perf_counter()
         try:
-            plan = process(detector, row[1:])
+            plan = process(detector, outliner, row[1:])
         except Exception as error:  # one bad photo must not stop the batch
             print(f"photo {row[0]}: {error!r}", file=sys.stderr)
             plan = Plan(reasons=["could not be analysed"])

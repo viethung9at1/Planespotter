@@ -1,3 +1,5 @@
+import numpy as np
+import pytest
 from PIL import Image
 
 import main
@@ -12,6 +14,27 @@ class FakeDetector:
 
     def detect(self, image):
         return self.found
+
+
+class FakeOutliner:
+    """Sees the fuselage `low` px below the box centre; nothing if `low` is None."""
+    device = "fake"
+    low = 0
+
+    def __init__(self, gpu=True):
+        pass
+
+    def outline(self, image, box):
+        if self.low is None:
+            return None
+        y = (box[1] + box[3]) // 2 + self.low
+        return np.ones((20, 200), bool), (box[0], y - 10, box[2], y + 10)
+
+
+@pytest.fixture(autouse=True)
+def outliner(monkeypatch):
+    monkeypatch.setattr(main, "Outliner", FakeOutliner)
+    monkeypatch.setattr(FakeOutliner, "low", 0)
 
 
 def run(tmp_path, found):
@@ -52,3 +75,15 @@ def test_margin_column(tmp_path, monkeypatch):
     rows = [line.split("\t") for line in result.read_text(encoding="utf-8").splitlines()]
     widths = [(float(r[4]) - float(r[2])) * 3000 for r in rows]
     assert [round(w) for w in widths] == [1600, 2000]  # default 30%, then 50%
+
+
+@pytest.mark.parametrize("low,middle,reasons", [
+    (60, 1060, []),                        # centred on the fuselage
+    (None, 1000, ["fuselage not found"]),  # centred on the box
+])
+def test_fuselage_height(tmp_path, monkeypatch, low, middle, reasons):
+    monkeypatch.setattr(main, "Detector", main.Detector)
+    monkeypatch.setattr(FakeOutliner, "low", low)
+    row = run(tmp_path, [(0.9, (700, 800, 2300, 1200))])[0]
+    assert (float(row[3]) + float(row[5])) / 2 * 2000 == pytest.approx(middle, abs=0.1)
+    assert row[7] == "; ".join(reasons)

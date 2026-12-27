@@ -2,7 +2,7 @@
 
 A Lightroom Classic plugin for aircraft photos, with three commands:
 
-- **Crop aircraft to 16:9** finds the aircraft and crops around it, leaving the same space before the nose and after the tail. You choose how much: 0 to 100% of the aircraft's length, 30% by default. It can also straighten tilted photos with Lightroom's Level.
+- **Crop aircraft to 16:9** finds the aircraft and crops around it, with the fuselage on the horizontal centre line and the same space before the nose and after the tail. You choose how much: 0 to 100% of the aircraft's length, 30% by default. It can also straighten tilted photos with Lightroom's Level.
 - **Fix dark corners** evens out dark corners in clear sky, using the lens profile and the manual Vignetting sliders.
 - **Apply Auto color** runs Auto tone and Auto white balance on all selected photos, and AI Denoise on raw photos with a strength chosen from the ISO and your edits. It then chooses Texture, Clarity and Dehaze for each photo from how the aircraft looks. You tick which sliders it may set. Denoise needs Lightroom Classic 15.3 or later.
 
@@ -15,7 +15,7 @@ Edits are ordinary Lightroom settings, so you can change or undo them. Photos th
 - Windows
 - Lightroom Classic 13 or later (not the cloud-based Lightroom)
 - Python 3.12
-- Internet access during setup, to download packages and the detector (about 114 MB)
+- Internet access during setup, to download packages and two models (about 238 MB)
 
 A graphics card speeds up aircraft detection. Without a usable one, the plugin runs on the CPU.
 
@@ -59,7 +59,7 @@ flowchart TB
 
     subgraph engine["Python engine, separate program"]
         direction LR
-        scripts["One script<br/>per task"] --> shared["Shared<br/>analysis code"] --> model[("Aircraft detector<br/>RF-DETR Small,<br/>GPU or CPU")]
+        scripts["One script<br/>per task"] --> shared["Shared<br/>analysis code"] --> model[("Aircraft detector<br/>RF-DETR Small,<br/>and for cropping an<br/>outline model,<br/>GPU or CPU")]
     end
 
     auto --> common
@@ -74,7 +74,7 @@ flowchart TB
 
 | Command | Lua files | Engine script | Shared analysis code |
 |---|---|---|---|
-| Crop aircraft to 16:9 | `CropAircraft.lua` | `main.py` | `detect.py` (finds the aircraft), `geometry.py` (crop maths), `blank.py` (empty corners after straightening) |
+| Crop aircraft to 16:9 | `CropAircraft.lua` | `main.py` | `detect.py` (finds the aircraft), `fuselage.py` (outlines it and finds the fuselage), `geometry.py` (crop maths), `blank.py` (empty corners after straightening) |
 | Fix dark corners | `FixCorners.lua`, `Calibration.lua` (first run) | `fix_corners.py`, `calibrate.py` (first run) | `detect.py`, `geometry.py`, `vignette.py` (sky brightness) |
 | Apply Auto color | `AutoColor.lua`, `Denoise.lua`, `Presence.lua` | `presence.py` | `detect.py`, `vignette.py` |
 
@@ -124,6 +124,7 @@ Every step is optional, and values you already set are kept. Denoise comes after
 ## Known limits
 
 - The crop uses the same space on both sides, because the plugin does not detect which end is the nose.
+- The fuselage height is estimated from the aircraft's outline, and can be a few percent of the crop height off.
 - Very small aircraft can be missed, and distant birds can be mistaken for aircraft.
 - Fix dark corners needs clear sky in at least two corners. It can mistake a naturally uneven sky for lens darkening.
 - Apply Auto color switches to Develop and works on one photo at a time, so leave Lightroom alone while it runs.
@@ -140,4 +141,4 @@ planespotter.lrplugin\.venv\Scripts\python.exe -m pytest tests
 
 ## License
 
-[MIT](LICENSE). The detector is downloaded during setup and is not part of this repository: RF-DETR Small by Roboflow (Apache-2.0), from an [ONNX conversion by open-noodle](https://huggingface.co/open-noodle/rfdetr-small).
+[MIT](LICENSE). The models are downloaded during setup and are not part of this repository, both by Roboflow (Apache-2.0): RF-DETR Small, from an [ONNX conversion by open-noodle](https://huggingface.co/open-noodle/rfdetr-small), and RF-DETR Seg Small, from an [ONNX conversion by Younicorn](https://huggingface.co/Younicorn/rf-detr-seg-small-ONNX).
