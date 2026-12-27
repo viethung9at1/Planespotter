@@ -40,6 +40,87 @@ The first run of Fix dark corners asks to do a one-time setup, which adds a grey
 
 See [HOW-TO-USE.md](HOW-TO-USE.md) for review reasons, limits and undo. Its `d:\Coding\Planespotter` paths are examples; use your own folder.
 
+## System design
+
+The plugin has two parts. The **Lua plugin** runs inside Lightroom: it shows the dialogs, exports photos and changes settings. The **Python engine** runs as a separate program: it looks at the exported pictures and calculates the settings. The engine never touches your catalog or originals.
+
+```mermaid
+flowchart TB
+    subgraph plugin["Lua plugin, inside Lightroom"]
+        auto["Apply Auto color"]
+        crop["Crop aircraft<br/>to 16:9"]
+        corners["Fix dark corners"]
+        common["Common.lua<br/>shared helpers"]
+    end
+
+    develop["Lightroom Develop<br/>Auto, AI Denoise"]
+    catalog[("Lightroom catalog<br/>develop settings,<br/>review collection")]
+    folder[/"Temporary folder<br/>JPEGs, job.tsv,<br/>result.tsv"/]
+
+    subgraph engine["Python engine, separate program"]
+        direction LR
+        scripts["One script<br/>per task"] --> shared["Shared<br/>analysis code"] --> model[("Aircraft detector<br/>RF-DETR Small,<br/>GPU or CPU")]
+    end
+
+    auto --> common
+    crop --> common
+    corners --> common
+    auto -->|"one photo at a time"| develop
+    develop --> catalog
+    common <-->|"export photos,<br/>write settings"| catalog
+    common <--> folder
+    folder <--> engine
+```
+
+| Command | Lua files | Engine script | Shared analysis code |
+|---|---|---|---|
+| Crop aircraft to 16:9 | `CropAircraft.lua` | `main.py` | `detect.py` (finds the aircraft), `geometry.py` (crop maths), `blank.py` (empty corners after straightening) |
+| Fix dark corners | `FixCorners.lua`, `Calibration.lua` (first run) | `fix_corners.py`, `calibrate.py` (first run) | `detect.py`, `geometry.py`, `vignette.py` (sky brightness) |
+| Apply Auto color | `AutoColor.lua`, `Denoise.lua`, `Presence.lua` | `presence.py` | `detect.py`, `vignette.py` |
+
+### One batch
+
+Photos that the engine has to look at are handled in batches of up to 20:
+
+```mermaid
+sequenceDiagram
+    participant P as Lua plugin
+    participant L as Lightroom
+    participant E as Python engine
+
+    P->>L: Export the batch
+    L-->>P: Temporary JPEGs
+    P->>E: Start with job.tsv
+    E->>E: Find the aircraft, measure, calculate
+    E-->>P: result.tsv
+    P->>P: Check that every photo has a valid result
+    P->>L: Write the settings
+    P->>P: Empty the temporary folder
+```
+
+| Command | Around that batch |
+|---|---|
+| Crop aircraft to 16:9 | If ticked, turns on Level before the export. If the batch fails or is canceled, the old settings are put back. |
+| Fix dark corners | Turns on the lens profile, then repeats the batch up to 3 times: measure, adjust, measure again. Unfinished photos get their old settings back. The first run measures Lightroom's vignetting sliders on a grey test image. |
+| Apply Auto color | Does Auto and Denoise first, without the engine (see below). The batch then sets Texture, Clarity and Dehaze. |
+
+### Apply Auto color
+
+```mermaid
+flowchart TB
+    subgraph one["One photo at a time, in Develop"]
+        direction LR
+        tone["Auto tone"] --> keep["Put unticked<br/>sliders back"] --> wb["Auto white<br/>balance"] --> denoise["AI Denoise<br/>amount from ISO,<br/>edits and crop"]
+    end
+    subgraph many["In batches, with the engine"]
+        direction LR
+        export["Export"] --> measure["Find and measure<br/>the aircraft"] --> set["Set Texture,<br/>Clarity, Dehaze"]
+    end
+    one --> many
+```
+
+Every step is optional, and values you already set are kept. Denoise comes after Auto because brightening a photo makes its noise stronger. Texture, Clarity and Dehaze come last, so that they are judged on the improved photo.
+
 ## Known limits
 
 - The crop uses the same space on both sides, because the plugin does not detect which end is the nose.
