@@ -9,6 +9,11 @@ local commands = {
         file = "FixCorners.lua",
         enabledWhen = "photosSelected",
     },
+    {
+        title = "Apply Auto color",
+        file = "AutoColor.lua",
+        enabledWhen = "photosSelected",
+    },
 }
 
 return {
@@ -20,5 +25,5 @@ return {
     LrExportMenuItems = commands,   -- File > Plug-in Extras, in every module
     LrLibraryMenuItems = commands,  -- Library > Plug-in Extras
 
-    VERSION = { major = 1, minor = 1, revision = 0 },
+    VERSION = { major = 1, minor = 2, revision = 0 },
 }
