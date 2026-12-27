@@ -118,17 +118,41 @@ One run makes several Undo steps (turning on the profile, one per measurement, a
 ## Apply Auto color
 **The finished command has not yet been confirmed inside Lightroom.** The Auto and Denoise calls it relies on were tried in Lightroom 15.5.1. Try it on a few virtual copies first.
 
-It does not need Python, so if you only want this command you can skip step 1 of the installation.
+The Texture, Clarity and Dehaze step needs Python and the aircraft detector, so run `setup.ps1` (step 1 of the installation). If they are missing while any of the three is ticked, the command says so before changing anything. With all three unticked, Auto and Denoise work without them.
 
 ### Use
 1. Select one or more photos, in the Library grid or the filmstrip.
 2. Choose `File > Plug-in Extras > Apply Auto color`.
-3. Tick what you want: Auto tone, Auto white balance, AI Denoise. All are on at first. Change the Denoise amounts if you like, then click `Apply`. Your choices are remembered.
+3. Tick what should be set automatically (see the table below). Everything is on at first. Change the Denoise amounts and the slider limits if you like, then click `Apply`. Your choices are remembered; `Reset to defaults` ticks everything again and brings back the first amounts.
 4. Leave Lightroom alone until the summary appears. Do not select other photos, switch modules or edit anything.
 
-**What it does:** switches to Develop, opens the photos one at a time, and presses Auto for tone, then for white balance. Then it turns on AI Denoise where wanted. At the end it goes back to the module and selection you started with. `Cancel` takes effect between photos; a Denoise that has started is finished first.
+| Tick box | Sets |
+|---|---|
+| Auto tone | The sliders ticked below it: Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Vibrance, Saturation |
+| Auto white balance | Temp and Tint together |
+| AI Denoise | Denoise, with the amounts per ISO range |
+| Auto Texture, Auto Clarity, Auto Dehaze | That slider, up to the amount next to it |
+
+**Leaving out tone sliders:** Lightroom's Auto always sets all eight, so the plugin runs it and then puts the unticked ones back to what they were. Auto picks values that belong together. Leaving some out can make a photo too bright, too dark or too flat, for example Exposure without Highlights.
+
+**What it does:** switches to Develop, opens the photos one at a time, and presses Auto for tone, then for white balance. Then it turns on AI Denoise where wanted, and goes back to the module and selection you started with. Last comes Texture, Clarity and Dehaze (see below); if only those are ticked, Develop is not opened. `Cancel` takes effect between photos, and between batches of 20 in the last step; a Denoise that has started is finished first. Run the command again to do the rest.
 
 **Order:** run Fix dark corners first, then Crop, then Apply Auto color, so that Auto and Denoise see the final picture.
+
+### Texture, Clarity and Dehaze
+**This step has never been run inside Lightroom, and its thresholds are estimates tuned on synthetic images only.** Treat the amounts as a starting point.
+
+It runs last, so that it judges the photo as Auto and Denoise left it. It exports each photo once as a temporary JPEG, 20 at a time, finds the aircraft and measures it, and sets the three sliders. It looks at the aircraft, not the sky, because a plain grey sky looks like haze.
+
+| Slider | More when | Less when |
+|---|---|---|
+| Dehaze | The darkest parts of the aircraft (windows, tyres, shadows) look grey instead of black | They are already dark; then it is 0 |
+| Clarity | The aircraft has little contrast | Contrast is already high, the photo is noisy, or Dehaze is strong (the two add up) |
+| Texture | The photo is clean and the aircraft is large | The photo is noisy or the aircraft is small |
+
+**Limits:** the highest amounts are Texture 30, Clarity 25 and Dehaze 35 at first. Change them in the dialog (0 to 100, 0 = never set that slider). Untick a slider to leave it alone; untick all three to skip the step.
+
+The sliders act on the whole photo, not only the aircraft, so a strong Dehaze also deepens the sky. Look for halos around wings and tails, a sky that is too dark, and noise that has become visible. What was measured for each photo is written to `planespotter.log` in your temp folder.
 
 ### Denoise strength
 Only raw and DNG photos are denoised, and it needs Lightroom Classic 15.3 or later. The amount depends on the *effective ISO*: how noisy the photo will look, not just the camera setting. Start with the camera's ISO, then:
@@ -152,22 +176,24 @@ These amounts are starting values, not Adobe's. Change them in the dialog (0 = o
 ### What is skipped
 | Skipped | When |
 |---|---|
-| All of Auto (tone and white balance) | With Auto tone ticked: Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Vibrance or Saturation is not 0. Changes made by raw defaults or import presets count too, and so does an earlier run. |
+| All of Auto (tone and white balance) | With Auto tone ticked: one of the tone sliders you ticked is not 0. Unticked ones do not count; they just keep their value. Changes made by raw defaults or import presets count too, and so does an earlier run. |
 | All of Auto | The process version is older than 6.7, because Auto would convert the photo. |
 | White balance | It is not "As Shot", so you (or a preset) chose it. |
 | Denoise | The photo is not raw or DNG, has no ISO, already has Denoise or another Enhance step, Lightroom says Denoise is unavailable, or the amount is 0. |
+| Texture, Clarity, Dehaze | A slider that is not at 0 keeps your value; each of the three is judged on its own. |
+| All three sliders | The process version is older than 6.7, or no aircraft is found, or only with low confidence, or the photo could not be exported or analysed. |
 | Everything | Videos and missing originals. |
 
-A photo that Auto skips can still be denoised. "Auto had no effect" in the summary means that the sliders or white balance did not change; check those photos.
+A photo that Auto skips can still be denoised and get Texture, Clarity and Dehaze. "No change needed" means that all amounts came out 0. "Auto had no effect" in the summary means that the sliders or white balance did not change; check those photos.
 
 ### Speed
-Photos are done one at a time. Denoise takes longest: about 10 seconds per photo in a test on this PC with a 24-megapixel raw.
+Auto and Denoise do photos one at a time. Denoise takes longest: about 10 seconds per photo in a test on this PC with a 24-megapixel raw. The last step adds one export per photo.
 
 ### Undo
-Each photo gets several Undo steps. Press `Ctrl+Z` repeatedly, or use the History panel in Develop on each photo. To be able to compare or discard easily, make virtual copies first.
+Auto and Denoise give each photo several Undo steps (one more if you left out tone sliders); Texture, Clarity and Dehaze add one Undo step per batch of 20. Press `Ctrl+Z` repeatedly, or use the History panel in Develop on each photo. To be able to compare or discard easily, make virtual copies first.
 
 ## If it fails
-If Apply Auto color stops, the message names the photo. The photos after it were not changed; that one may be partly done. If it says the command is already running after Lightroom crashed, wait 10 minutes.
+If Apply Auto color stops during Auto or Denoise, the message names the photo. The photos after it were not changed; that one may be partly done. If it stops during Texture, Clarity and Dehaze, Auto and Denoise are finished and kept; run `setup.ps1` again if it repeats, and check the log. If it says the command is already running after Lightroom crashed, wait 10 minutes.
 
 For the other commands, run `setup.ps1` again, then check the log path shown in the error message (`planespotter.log` in your temp folder).
 

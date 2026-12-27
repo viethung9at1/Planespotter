@@ -28,6 +28,12 @@ function Common.parseNumber(text)
     return tonumber(text) or tonumber((text:gsub("%.", ",")))
 end
 
+-- Whether the photo still uses the sliders from before process version 2012 (6.7).
+function Common.oldProcess(settings)
+    local version = settings.ProcessVersion and Common.parseNumber(tostring(settings.ProcessVersion))
+    return version ~= nil and version < 6.7
+end
+
 function Common.clearFolder(folder)
     local files = {}
     for path in LrFileUtils.directoryEntries(folder) do
