@@ -188,7 +188,7 @@ class Detector(Model):
                         found.append((score, box))
         return found
 
-    def _tighten(self, image, box):
+    def tighten(self, image, box):
         """Run again zoomed on the box for more exact nose and tail edges."""
         width, height = image.size
         half = max(box[2] - box[0], box[3] - box[1], 40) * 0.75
@@ -212,5 +212,5 @@ class Detector(Model):
         sure = [f for f in found if f[0] >= SURE_SCORE]
         found = sorted(sure or found, key=lambda f: area(f[1]), reverse=True)
         if found:
-            found[0] = (found[0][0], self._tighten(image, found[0][1]))
+            found[0] = (found[0][0], self.tighten(image, found[0][1]))
         return found

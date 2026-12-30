@@ -41,7 +41,7 @@ def assert_inside(crop, width, height):
         assert -0.01 <= x <= width + 0.01 and -0.01 <= y <= height + 0.01
 
 
-def run(orientation="AB", current=FULL, mark=(2700, 1850, 3300, 2150)):
+def run(orientation="AB", current=FULL, mark=(2700, 1850, 3300, 2150), **options):
     """Plan a crop for a mark drawn in the stored image, then export the result."""
     stored = np.zeros((H, W), np.uint8)
     x0, y0, x1, y1 = mark
@@ -49,7 +49,7 @@ def run(orientation="AB", current=FULL, mark=(2700, 1850, 3300, 2150)):
     export = render(stored, orientation, current)
     size = (export.shape[1], export.shape[0])
     plan = plan_crop(marked_box(export), size, visual_size(orientation, W, H),
-                     orientation, current)
+                     orientation, current, **options)
     after = render(stored, orientation, plan.crop) if plan.crop else None
     return plan, after
 
@@ -59,6 +59,9 @@ def margins(after):
     h, w = after.shape
     bw, bh = x1 - x0, y1 - y0
     return x0 / bw, (w - x1) / bw, y0 / bh, (h - y1) / bh
+
+
+BOTH_SIDES = ["less than 30% space on the left", "less than 30% space on the right"]
 
 
 @pytest.mark.parametrize("orientation", ORIENTATIONS)
@@ -87,36 +90,37 @@ def test_centred_has_30_percent_margins():
     assert plan.crop.right - plan.crop.left == pytest.approx(1600 / W, abs=1e-3)
     left, right, _, _ = margins(after)
     assert left == pytest.approx(0.3, abs=0.005) and right == pytest.approx(0.3, abs=0.005)
-    assert "less than 30% space on a side" not in plan.reasons
-    assert "crop under 1920 px wide" in plan.reasons
+    assert not any("space on" in reason for reason in plan.reasons)
+    assert "crop under 1920 px on its long side" in plan.reasons
 
 
 @pytest.mark.parametrize("margin", [0, 0.1, 0.5, 1])
 def test_chosen_margin(margin):
     box = (2500, 1900, 3500, 2050)
-    plan = plan_crop(box, (W, H), (W, H), "AB", FULL, margin)
+    plan = plan_crop(box, (W, H), (W, H), "AB", FULL, margin, margin)
     left, right = plan.crop.left * W, plan.crop.right * W
     assert (2500 - left) / 1000 == pytest.approx(margin, abs=1e-3)
     assert (right - 3500) / 1000 == pytest.approx(margin, abs=1e-3)
-    assert not any("space on a side" in reason for reason in plan.reasons)
+    assert not any("space on" in reason for reason in plan.reasons)
 
 
 def test_chosen_margin_that_does_not_fit_is_named():
-    plan = plan_crop((1000, 1500, 5000, 2500), (W, H), (W, H), "AB", FULL, 0.5)
-    assert plan.reasons == ["less than 50% space on a side"]
+    plan = plan_crop((1000, 1500, 5000, 2500), (W, H), (W, H), "AB", FULL, 0.5, 0.5)
+    assert plan.reasons == ["less than 50% space on the left",
+                            "less than 50% space on the right"]
 
 
 def test_off_centre_shifts_inside_and_flags():
     plan, after = run(mark=(100, 1850, 1600, 2150))
     assert plan.crop.left == pytest.approx(0, abs=1e-6)
-    assert plan.reasons == ["less than 30% space on a side"]
+    assert plan.reasons == ["less than 30% space on the left"]
     assert_inside(plan.crop, W, H)
 
 
 def test_too_tight_best_fit():
     plan, after = run(mark=(300, 1500, 5700, 2500))
     assert (plan.crop.left, plan.crop.right) == pytest.approx((0, 1))
-    assert plan.reasons == ["less than 30% space on a side"]
+    assert plan.reasons == BOTH_SIDES
 
 
 def test_head_on_keeps_vertical_space():
@@ -256,14 +260,14 @@ def test_near_top_or_bottom_is_tightened(box, middle):
     left, top, right, bottom = edges_of(plan.crop)
     assert (top + bottom) / 2 == pytest.approx(middle, abs=0.1)
     assert right - left == pytest.approx(ASPECT * 800, abs=0.1)  # not 1600, as asked
-    assert plan.reasons == ["less than 30% space on a side", "crop under 1920 px wide"]
+    assert plan.reasons == BOTH_SIDES + ["crop under 1920 px on its long side"]
 
 
 def test_tightened_above_and_below_only_is_flagged():
     plan = plan_crop((2800, 60, 3200, 1060), (W, H), (W, H), "AB", FULL, middle=560)
     _, top, _, bottom = edges_of(plan.crop)
     assert (top, bottom) == pytest.approx((0, 1120), abs=0.1)
-    assert plan.reasons == ["less than 10% space above or below"]
+    assert plan.reasons == ["less than 10% space above", "less than 10% space below"]
 
 
 def test_impossible_to_centre_is_off_centre_and_flagged():
@@ -282,7 +286,8 @@ def test_fin_and_gear_are_never_cut_off():
         x0, y0 = rng.uniform(5, W - 5 - bw), rng.uniform(5, H - 5 - bh)
         middle = y0 + rng.uniform(0, 1) * bh
         plan = plan_crop((x0, y0, x0 + bw, y0 + bh), (W, H), (W, H), "AB", FULL,
-                         rng.uniform(0, 1), middle=middle)
+                         *rng.uniform(0, 1, 2), *rng.uniform(0, 1, 2), middle=middle,
+                         aspect=rng.uniform(0.2, 5))
         if plan.crop is None:
             continue
         left, top, right, bottom = edges_of(plan.crop)
@@ -291,3 +296,93 @@ def test_fin_and_gear_are_never_cut_off():
         assert_inside(plan.crop, W, H)
         if OFF_CENTRE not in plan.reasons:
             assert (top + bottom) / 2 == pytest.approx(middle, abs=0.1)
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+def test_left_and_right_are_as_displayed(orientation):
+    w, h = visual_size(orientation, 600, 300)
+    plan, after = run(orientation, mark=(2400, 1500, 2400 + w, 1500 + h), left=0.6, right=0.2)
+    left, right, _, _ = margins(after)
+    assert (left, right) == pytest.approx((0.6, 0.2), abs=0.01)
+    assert not any("space on" in reason for reason in plan.reasons)
+
+
+def test_extra_width_is_shared_equally():
+    # tall aircraft: the ratio makes the crop wider than 0.2 and 0.6 ask for
+    plan = plan_crop((2500, 1000, 3500, 3000), (W, H), (W, H), "AB", FULL, 0.2, 0.6)
+    left, _, right, _ = edges_of(plan.crop)
+    assert (right - 3500) - (2500 - left) == pytest.approx(0.4 * 1000, abs=0.1)
+    assert plan.reasons == []
+
+
+def test_different_up_and_down_keep_the_fuselage_centred():
+    box, middle = (2500, 1800, 3500, 2100), 2000
+    plan = plan_crop(box, (W, H), (W, H), "AB", FULL, 0, 0, 0.8, 0.1, middle=middle)
+    _, top, _, bottom = edges_of(plan.crop)
+    assert (top + bottom) / 2 == pytest.approx(middle, abs=0.1)
+    assert box[1] - top == pytest.approx(0.8 * 300, abs=0.1)  # the larger one decides
+    assert bottom - box[3] > 0.1 * 300
+
+
+@pytest.mark.parametrize("left,right", [(0.6, 0.2), (0.6, 0)])
+def test_a_tightened_crop_keeps_the_proportion(left, right):
+    box = (2500, 100, 3500, 600)  # near the top, so centring the fuselage tightens it
+    plan = plan_crop(box, (W, H), (W, H), "AB", FULL, left, right, middle=400)
+    x0, _, x1, _ = edges_of(plan.crop)
+    spare = (x1 - x0) - 1000
+    assert x1 - x0 == pytest.approx(ASPECT * 800, abs=0.1)  # less than asked
+    assert box[0] - x0 == pytest.approx(spare * left / (left + right), abs=0.1)
+    assert x1 - box[2] == pytest.approx(spare * right / (left + right), abs=0.1)
+    assert "less than 60% space on the left" in plan.reasons
+    assert ("less than 20% space on the right" in plan.reasons) == bool(right)
+
+
+# the crops of the version with one value for both sides and 10% above and below
+@pytest.mark.parametrize("box,angle,margin,middle,expected", [
+    ((2500, 1900, 3500, 2050), 0, 0.3, None, (0.366667, 0.38125, 0.633333, 0.60625)),
+    ((100, 1850, 1600, 2150), 0, 0.3, None, (0.0, 0.33125, 0.399998, 0.66875)),
+    ((2800, 60, 3200, 1060), 0, 0.3, 560, (0.334071, 0.0, 0.665929, 0.280002)),
+    ((1000, 10, 5000, 2000), 0, 0.3, 100, (0.0, 0.0, 1.0, 0.84375)),
+])
+def test_equal_sides_give_the_same_crop_as_before(box, angle, margin, middle, expected):
+    plan = plan_crop(box, (W, H), (W, H), "AB", Crop(0, 0, 1, 1, angle), margin, margin,
+                     middle=middle)
+    assert (plan.crop.left, plan.crop.top, plan.crop.right, plan.crop.bottom) == pytest.approx(
+        expected, abs=1e-6)
+
+
+def test_a_turned_crop_is_the_same_as_before():
+    plan = plan_crop((2000, 1500, 2800, 1800), (4986, 2901), (W, H), "AB",
+                     Crop(0.1, 0.1, 0.9, 0.9, 3.5), 0.5, 0.5, middle=1700)
+    assert (plan.crop.left, plan.crop.top, plan.crop.right, plan.crop.bottom) == pytest.approx(
+        (0.353473, 0.436329, 0.610505, 0.685349), abs=1e-6)
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+@pytest.mark.parametrize("angle", [0, 5])
+@pytest.mark.parametrize("ratio", ["3:2", "1:1", "9:16"])
+def test_other_ratios(orientation, angle, ratio):
+    aspect = int(ratio.split(":")[0]) / int(ratio.split(":")[1])
+    w, h = visual_size(orientation, 600, 300)
+    plan, after = run(orientation, Crop(0.1, 0.1, 0.9, 0.85, angle),
+                      (2400, 1500, 2400 + w, 1500 + h), aspect=aspect, ratio=ratio)
+    assert plan.crop is not None, plan.reasons
+    assert_inside(plan.crop, W, H)
+    assert after.shape[1] / after.shape[0] == pytest.approx(aspect, rel=0.01)
+    x0, y0, x1, y1 = marked_box(after)
+    assert x0 > 0 and y0 > 0 and x1 < after.shape[1] and y1 < after.shape[0]
+
+
+def test_an_upright_crop_is_judged_by_its_long_side():
+    box = (2700, 1500, 3300, 2500)  # a crop about 1100 wide and 1900 to 2100 high
+    plan = plan_crop(box, (W, H), (W, H), "AB", FULL, 0.4, 0.4, 0.45, 0.45,
+                     aspect=9 / 16, ratio="9:16")
+    left, top, right, bottom = edges_of(plan.crop)
+    assert right - left < 1920 <= bottom - top
+    assert not any("1920" in reason for reason in plan.reasons)
+
+
+def test_cannot_fit_names_the_ratio():
+    plan = plan_crop((100, 1500, 5900, 2500), (W, H), (W, H), "AB", FULL,
+                     aspect=1.0, ratio="1:1")
+    assert plan.crop is None and plan.reasons == ["aircraft cannot fit whole in 1:1"]

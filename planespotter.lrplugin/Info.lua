@@ -1,6 +1,6 @@
 local commands = {
     {
-        title = "Crop aircraft to 16:9",
+        title = "Crop aircraft",
         file = "CropAircraft.lua",
         enabledWhen = "photosSelected",
     },
@@ -14,6 +14,11 @@ local commands = {
         file = "AutoColor.lua",
         enabledWhen = "photosSelected",
     },
+    {
+        title = "Sort by aircraft type",
+        file = "SortByType.lua",
+        enabledWhen = "photosSelected",
+    },
 }
 
 return {
@@ -25,5 +30,12 @@ return {
     LrExportMenuItems = commands,   -- File > Plug-in Extras, in every module
     LrLibraryMenuItems = commands,  -- Library > Plug-in Extras
 
-    VERSION = { major = 1, minor = 3, revision = 0 },
+    LrExportServiceProvider = {     -- a choice in the Export dialog
+        title = "Planespotter - by aircraft type",
+        file = "ExportByType.lua",
+    },
+
+    LrMetadataProvider = "Metadata.lua", -- the crop note, and what Sort remembers
+
+    VERSION = { major = 1, minor = 5, revision = 0 },
 }

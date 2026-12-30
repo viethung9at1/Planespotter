@@ -1,35 +1,44 @@
-# Planespotter: crop, fix dark corners and apply Auto color
+# Planespotter: crop, fix dark corners, apply Auto color and sort by aircraft
 
-Three commands: **Crop aircraft to 16:9**, **Fix dark corners** and **Apply Auto color**. Find them under `File > Plug-in Extras` in any module (including Develop), or `Library > Plug-in Extras` in the Library module. They are independent; run any of them.
+Four commands: **Crop aircraft**, **Fix dark corners**, **Apply Auto color** and **Sort by aircraft type**, plus an **export by aircraft type** in the Export dialog. Find the commands under `File > Plug-in Extras` in any module (including Develop), or `Library > Plug-in Extras` in the Library module. Run any of them; only the export needs Sort first.
 
 ## Install (once)
-1. In PowerShell, run: `powershell -ExecutionPolicy Bypass -File d:\Coding\Planespotter\setup.ps1`. It needs Python 3.12 and internet access to download two models (about 238 MB) and packages. If you installed an earlier version, run it again: cropping needs the second model.
+1. In PowerShell, run: `powershell -ExecutionPolicy Bypass -File d:\Coding\Planespotter\setup.ps1`. It needs Python 3.12 and internet access to download packages, five models (about 340 MB) and the aircraft database (9 MB). If you installed an earlier version, run it again: cropping and sorting need files that it adds. Running it again also refreshes the aircraft database; the models are not downloaded twice.
 2. In Lightroom Classic, open `File > Plug-in Manager`, click `Add`, and choose `d:\Coding\Planespotter\planespotter.lrplugin`.
 3. Check that the plugin shows as enabled. Keep the folder where it is; if you move it, run setup and add it again.
 
-If the plugin was already added before an update, click `Reload Plug-in` in the Plug-in Manager (or restart Lightroom) so that the new menu items appear.
+After an update, click `Reload Plug-in` in the Plug-in Manager (or restart Lightroom), so that the new menu names and fields appear.
 
 ## Crop photos
 1. Select one or more photos, in the Library grid or the filmstrip. Start with a few.
-2. Choose `File > Plug-in Extras > Crop aircraft to 16:9`.
-3. Set the space before and after the aircraft, choose whether to straighten tilted photos, then click `Crop`. Your last choices are remembered.
+2. Choose `File > Plug-in Extras > Crop aircraft`.
+3. Set the space around the aircraft, the ratio and what to do with several aircraft, choose whether to straighten tilted photos, then click `Crop`. All choices are remembered.
 4. Wait for the progress bar, then read the summary.
-5. Open the "Planespotter - Needs review" collection and check those photos.
+5. Open this run's review collection, named at the end of the summary, and check those photos.
 
-**Before using it on many photos:** the crop conversion has not yet been proven inside Lightroom. Try about 10 virtual copies first: landscape, portrait-orientation, mirrored, already cropped, straightened, too tight and no aircraft. Check the framing, the review collection and Undo.
+**Before using it on many photos:** the crop conversion has not yet been proven inside Lightroom. Try about 10 virtual copies first: landscape, portrait-orientation, mirrored, already cropped, straightened, too tight and no aircraft. Check the framing, the review collection, the crop note and Undo.
 
-**What you get:** a 16:9 crop with the space you chose before the nose and after the tail, as a percentage of the aircraft's length (0 to 100%, normally 30%). The same amount is used on both sides. Head-on shots may have more side space so that the full height fits. An existing straighten angle is kept.
+| Option | What it does | At first |
+|---|---|---|
+| Left, Right | Space beside the aircraft as you see the photo, 0 to 100% of the aircraft's length | 30%, or the value you used last |
+| Up, Down | Least space above and below, 0 to 100% of the aircraft's height, fin and gear included | 10% |
+| Ratio | 16:9, 3:2, 4:3, 5:4, 1:1, 2:1, 21:9, 4:5, 2:3, 9:16, or Custom with your own width and height, such as 7 : 5 (from 1:5 to 5:1) | 16:9 |
+| Photos with several aircraft | Crop the main aircraft and flag for review; crop it and don't flag; or don't crop (goes to review) | Crop and flag |
 
-**Up and down,** the middle of the fuselage (halfway along its length and depth) is put on the centre line of the crop. The fin, wings and landing gear are not counted, but are never cut off; to fit them on both sides the crop can be wider than usual. If the aircraft is near the top or bottom of the photo, the crop is made tighter so that the fuselage is still centred. If no crop that holds the whole aircraft can centre it, it is cropped off centre. Both cases go to the review collection. The fuselage height is estimated from an outline of the aircraft, so it can be a few percent of the picture height off, most often a little low.
+Another aircraft counts only if it is at least half as long as the main (largest) one.
+
+**What you get:** a crop of the chosen ratio with the space you chose around the aircraft. Head-on shots may have more side space so that the full height fits; if the ratio makes the crop wider than asked, the extra is shared equally between left and right. Different Left and Right values move the aircraft sideways. If the photo has too little room, the crop is tightened, keeps the Left to Right proportion where possible, and goes to review. An existing straighten angle is kept.
+
+**Up and down,** the middle of the fuselage (halfway along its length and depth) is put on the centre line of the crop. The fin, wings and landing gear are not counted, but are never cut off; to fit them the crop can be wider than usual. Because the fuselage stays on the centre line, Up and Down are the least space: the crop grows until both fit, so one side often has more than you set. If the aircraft is near the top or bottom of the photo, the crop is made tighter so that the fuselage is still centred. If no crop that holds the whole aircraft can centre it, it is cropped off centre. Both cases go to review. The fuselage height is estimated from an outline of the aircraft, so it can be a few percent of the picture height off, most often a little low.
 
 **Straightening** uses Lightroom's own `Transform > Level`, so a photo that is not tilted should stay as it is. The crop avoids the empty white corners that turning leaves. Good to know:
 - Lightroom needs something level to go by, such as a horizon or buildings. Photos with only sky usually stay as they are.
-- A runway or fence seen at an angle can mislead it. Photos turned more than 3 degrees go to the review collection; look over the others too.
+- A runway or fence seen at an angle can mislead it. Photos turned more than 3 degrees go to review; look over the others too.
 - To undo it on one photo, set `Transform > Upright` to `Off`, then crop again with straightening unticked.
 - Photos that you straightened yourself with the crop angle are not touched.
 - If you also use Fix dark corners, run that first.
 
-| Space on each side | Aircraft fills about |
+| Left and Right, both | Aircraft fills about |
 |---|---|
 | 10% | 83% of the width |
 | 20% | 71% |
@@ -37,24 +46,36 @@ If the plugin was already added before an update, click `Reload Plug-in` in the 
 | 50% | 50% |
 | 100% | 33% |
 
-To change a photo you already cropped, run the command again with another value. If the aircraft was cut off by a manual crop, use Reset Crop first.
+With different values it is 100 / (100 + Left + Right) of the width, for example 62% for 50% and 10%. A crop made taller than asked shows the aircraft smaller.
+
+To change a photo you already cropped, run the command again with other values. If the aircraft was cut off by a manual crop, use Reset Crop first.
+
+## Crop note
+Each run writes a read-only "Crop note" field on every photo it looks at. To see it, choose `All Plug-in Metadata` in the Metadata panel. Examples: `Not cropped: aircraft cannot fit whole in 3:2`, `Cropped, check: low confidence`. It is replaced on each run, and emptied when there is nothing to check.
+
+## Review collections (cropping)
+Each run that has something to review makes its own collection, named by date and time:
+```
+Planespotter - Crop review
+  2026-12-30 14.05.10
+  2026-12-30 16.40.32
+```
+Runs are never merged, and Crop never empties these collections. Delete any of them when you are done. The "Planespotter - Needs review" collection of earlier versions stays as it is; Crop no longer adds to it.
 
 ## Why a cropped photo needs review
 | Reason | What to do |
 |---|---|
-| Less than the space you chose on a side (for example "less than 30%") | Accept it, or adjust the crop by hand |
-| Less than 10% space above or below | The crop was tightened to centre the fuselage. Accept it, or adjust by hand |
+| Less than the space you chose on the left or on the right (for example "less than 30% space on the left") | Accept it, or adjust the crop by hand |
+| Less than the space you chose above or below (for example "less than 10% space above") | The crop was tightened to centre the fuselage. Accept it, or adjust by hand |
 | Fuselage not centered vertically | There was no room to centre it. Adjust by hand if it matters |
 | Fuselage not found | The middle of the whole aircraft, fin and gear included, was centred instead. Check it |
-| Crop under 1920 px wide | Check that it is sharp enough for your use |
+| Crop under 1920 px on its long side | Check that it is sharp enough for your use |
 | Low confidence | Check that it framed an aircraft, not a bird |
 | Turned more than 3 degrees | Check that the horizon is really level |
-| Several aircraft | Check that the right one was framed |
-| No aircraft found, cut off, or cannot fit whole in 16:9 | Photo was not changed; crop it by hand |
+| Several aircraft | Check that the right one was framed. With "Don't crop", the photo was not changed; crop it by hand |
+| No aircraft found, cut off, or cannot fit whole in the ratio | Photo was not changed; crop it by hand or choose another ratio |
 | Orientation unknown, or size does not match its crop settings | Photo was not changed; Lightroom gave unusable information |
 | Could not be analysed, or export failed | Photo was not changed; see the log |
-
-The collection is not emptied between runs.
 
 ## Small aircraft (cropping)
 Tested by pasting cut-out aircraft of known size onto sky backgrounds (not real photos, and only five aircraft). Width is the aircraft's share of the photo's long edge.
@@ -71,7 +92,7 @@ So it is reliable for ordinary side views down to about 5%, and often works down
 - Unusual aircraft, such as ultralights, below about 3%: often not found.
 - Distant birds can look like tiny aircraft.
 
-A tiny aircraft also gives a tiny crop, flagged "under 1920 px wide".
+A tiny aircraft also gives a tiny crop, flagged "under 1920 px on its long side".
 
 ## Undo (cropping)
 Press `Ctrl+Z` right after a run (once per batch of 20), or select the photos and use Reset Crop later. Reset Crop returns to the full photo, not to an earlier custom crop. Straightening and making the review collection are separate Undo steps.
@@ -197,13 +218,162 @@ Auto and Denoise do photos one at a time. Denoise takes longest: about 10 second
 ### Undo
 Auto and Denoise give each photo several Undo steps (one more if you left out tone sliders); Texture, Clarity and Dehaze add one Undo step per batch of 20. Press `Ctrl+Z` repeatedly, or use the History panel in Develop on each photo. To be able to compare or discard easily, make virtual copies first.
 
+## Sort by aircraft type
+**Not yet confirmed inside Lightroom.** The reading and matching pass automated tests, and their thresholds were tuned on only about 15 real photos, shrunk to several sizes. Try about 10 virtual copies first: check the collections and keywords, a second run, a correction, Cancel and Undo.
+
+### Use
+1. Select one or more photos, in the Library grid or the filmstrip. Cropping and colour work first helps: the lettering is read from the photo as cropped. An aircraft outside the crop is not seen.
+2. Choose `File > Plug-in Extras > Sort by aircraft type`.
+3. Choose the options (all on at first, and remembered), then click `Sort`.
+4. Read the summary, then check this run's review collection (named at the end of the summary) and "Registration from similar photos".
+
+| Option | What it does |
+|---|---|
+| Save registration and type as keywords (needed for export) | Adds each registration under the keyword "Aircraft registration" and each type under "Aircraft type" |
+| Search online if not in the local database | Asks adsbdb.com about a registration that the database on your PC does not have, or has with several types. Only the registration is sent, never the photo |
+| Use the registration of a similar photo, with "Similarity at least" and "Taken up to" seconds before and after | See below |
+
+**What you get:**
+```
+Collections
+Planespotter - Aircraft types
+  A359 - Airbus A350-900
+    VN-A888
+  B77W - Boeing 777-300ER
+    B-16740
+  No aircraft
+  Registration review
+    2026-12-30 15.10.07
+  Registration from similar photos
+```
+
+| Photo | In Lightroom |
+|---|---|
+| One or more registrations read | Filed under every one, with a keyword for each registration and type |
+| Another aircraft read, but not the largest one | Filed, and also in this run's review collection ("largest aircraft not read") |
+| Aircraft seen, but no registration read for certain | This run's review collection |
+| No aircraft (people, terminal, scenery) | "No aircraft" |
+| Could not be analysed | This run's review collection |
+
+Each run that has something to review makes its own collection inside "Registration review", named by date and time. When a later run finds everything on a photo, the photo leaves these collections and "No aircraft". "Registration needs review" from earlier versions stays; Sort no longer adds to it, but takes photos out of it in the same way. They are separate from "Planespotter - Needs review", so that sorting never removes a flag set by another command. A type's collection set is found again by its code, so you may rename the part after the code.
+
+**How it reads:** it finds every aircraft and its outline, the largest (main) one first, and reads only the lettering on them. Further aircraft under about 400 px long are skipped, and unread ones in the background are not flagged. A registration counts if it is in the database or found online. A single misread character that looks alike (0/O, 1/I, 8/B, 5/S, 2/Z, 6/G) is corrected if only one registration fits. All-letter registrations need their dash to be visible. A registration with a dash is also found when the other words on its line are misread. A weak reading counts if the end of the registration, for example "888" on the nose gear door, is read clearly too, and no other registration was read. Several registrations on one aircraft count only if every one is sure.
+
+### Correction
+A photo with a keyword under "Aircraft registration" is not read again; your keywords are trusted, also when there are several. So to correct a photo:
+1. Remove its wrong registration keyword, if it has one.
+2. Add the right registration as a keyword **inside** "Aircraft registration" (create it there; if that parent does not exist yet, create it at the top level).
+3. Run the command again. The photo moves to the right collections.
+
+For a photo filed with "largest aircraft not read", add the keyword of the largest aircraft and run again. It leaves the review collections. To find the other aircraft on a photo that already has a keyword, remove the keyword and run Sort.
+
+A photo that was partly read and whose keywords you have not changed keeps its place in review on later runs.
+
+### Registration from a similar photo
+In a burst, some frames show the registration and others, because of the angle, do not. Such a photo can take the registration of a **similar photo taken at nearly the same time**. Only the largest aircraft of each photo is compared, and only its registration is passed on.
+
+| Option | Range | At first |
+|---|---|---|
+| Use the registration of a similar photo | on or off | on |
+| Similarity at least | 50 to 99% | 90% (provisional: measured on one session only) |
+| Taken up to ... seconds before | 0 to 300 seconds | 20 seconds |
+| Taken up to ... seconds after | 0 to 300 seconds | 20 seconds |
+
+The options are remembered. A single time that you set in an earlier version is not carried over.
+
+Both times count from the photo with the registration. For example, VN-A888 is read on a photo taken at 14:05:20; with 10 seconds before and 30 seconds after, similar photos from 14:05:10 to 14:05:50 can take it. 0 switches that direction off, though photos with exactly the same capture time still count.
+
+A photo takes a registration only if all of these hold:
+- Its largest aircraft has no registration, and the reason is "no registration found" or "registration unclear". This includes a photo with another aircraft read. If another registration was clearly read on the largest aircraft, or several were, it stays in review.
+- A selected photo whose largest aircraft has a registration (read, or given by your keyword) has the other one within its times before and after, **by the same camera**. If a photo has several registration keywords and it is not known which is the largest aircraft's, or it was partly read, it passes nothing on.
+- The two aircraft are similar enough, directly or through the frames between them. The times always count from the photo with the registration.
+- Photos at most 5 seconds apart need 10 points less than "Similarity at least": with the 90% default, they need 80%. This applies to each step through the frames between.
+- Only one registration fits. If two do, the reason becomes "similar to several registrations". A photo with another aircraft already read stays filed, and in review.
+
+Photos without a capture time, or without a camera model and serial number, are left out. The times of 20 seconds are meant to be shorter than the gap between two landings.
+
+**To check them:** they are filed and keyworded like the others (a photo with another aircraft read keeps that registration too), and are also listed in "Registration from similar photos". The summary gives their number. In that list:
+- **Confirm** a photo by removing it from the list (select it there and press `Delete`). Until then it never passes its registration on, so that one mistake cannot spread.
+- **Correct** a photo by changing its registration keywords (see Correction above) and running again. It moves to the right collection and leaves the list.
+- A photo also leaves the list if a later run reads it afresh (without a keyword).
+
+**A whole burst from one keyword:** if no frame was readable, give one frame the registration keyword, select the burst and run again. The similar frames follow.
+
+**Limit:** the similarity depends more on the shape and angle of the aircraft than on its livery. In a test, two 777s of different airlines at the same angle reached 89%. If two aircraft are photographed at a similar angle within the set times, for example while they taxi past, one can get the other's registration, above all with the same airline and type. Shorten the times or raise the similarity, and check the list.
+
+The lower value for photos at most 5 seconds apart comes from one session of about 90 photos, where frames of the same aircraft up to 5 seconds apart were often 80-90% similar. No two different aircraft were within 5 seconds of each other in that session, so that case is not tested. Shorter times do not switch the lower value off for frames that close together; raising the similarity raises it too.
+
+**Retired or very new aircraft** can be missing from both sources, even when the registration was read correctly. Then add two keywords: the registration inside "Aircraft registration" and the ICAO type code, for example `A388`, inside "Aircraft type". The type keyword is only used if the lookup finds no single type, and, with several registrations, only if it is clear which one it belongs to: exactly one has no type and exactly one type keyword is left over. If you change a registration, remove the old type keyword too.
+
+### Why a photo needs review
+The summary counts these. A photo with "largest aircraft not read" is filed under what was read and is also in review.
+
+| Reason | What it means and what to do |
+|---|---|
+| no registration found | Nothing readable matched. Add the keyword yourself |
+| registration unclear | The text was read several times in slightly different ways and the readings disagreed or were weak, or look-alike registrations exist (0/O, 1/I, 8/B and so on). Check and add the keyword |
+| several registrations | More than one registration was read on one aircraft, and not every one was sure |
+| largest aircraft not read | Another aircraft was read. Add the keyword of the largest one |
+| several types for the registration | The database lists several types and the online search did not settle it |
+| registration not in the database | Text that looks like a registration was read, but was not found (online search off, unavailable, or unknown there). Often a retired aircraft: add both keywords, see above |
+| type of the keyword's registration not found | Your keyword was not found. Check the spelling, tick the online search, or add a type keyword |
+| similar to several registrations | Similar photos taken close in time have different registrations. Check and add the keyword |
+| export failed | Lightroom could not export a copy to read |
+| could not be analysed | See the log |
+
+What was read on each photo, with scores, is written to `planespotter.log` in your temp folder.
+
+### Limits
+- The registration must be legible. Head-on, distant or blurred shots go to review, and so does lettering that runs steeply up the photo.
+- Further aircraft under about 400 px long are not read.
+- A photo that already has a registration keyword is not read again, so other aircraft on it are not found.
+- A part of a registration, such as "16740" on a gear door, is never enough on its own, and nor is a registration of digits only or under 4 characters. Add such a keyword yourself.
+- The sources can be missing new aircraft or be out of date. Liveries are not labelled.
+- The detector only knows aeroplanes, so helicopters and very small aircraft can end up in "No aircraft".
+
+### Undo
+`Ctrl+Z` once per batch of 20 takes the photos out of the collections and removes the keywords again. Creating the collections and the keywords are separate Undo steps, and filing photos from similar photos is one more step. You can also delete the "Planespotter - Aircraft types" set; the photos stay in the catalog.
+
+## Export by aircraft type
+**Not yet confirmed inside Lightroom.**
+
+**Run Sort by aircraft type first, with "Save registration and type as keywords" ticked.** The export reads nothing from the pictures; it follows the keywords. Photos that were in review or without an aircraft before this update have nothing stored on them, so run Sort on them once more.
+
+1. Select the photos and choose `File > Export`.
+2. At the top, set `Export To` to `Planespotter - by aircraft type`.
+3. In the Planespotter section click `Choose...` and pick the output folder. Tick the online search if you want it. Set format, size, sharpening, metadata and watermark as usual; presets work.
+4. Click `Export`.
+
+```
+<your folder>\
+  A359\VN-A888\
+  B77W\B-16740\
+  Unknown registration\
+  No aircraft\
+```
+
+| Photo | Result |
+|---|---|
+| One registration keyword | `type\registration` |
+| Several registration keywords | A copy in each `type\registration` folder |
+| No keyword, Sort found no aircraft | `No aircraft` |
+| No keyword, Sort put it in review | `Unknown registration` |
+| Keyword whose type cannot be found | `Unknown registration` if no other registration of the photo has a type; the message gives the number |
+| Anything else (not sorted, or sorted without saving keywords) | **Nothing is exported**; the message gives the number and says to run Sort with keywords on |
+
+This still works after you delete a review collection, because Sort stores its result on the photo. A type that your keywords do not settle is looked up in the database (or online); that is the only time the export needs the plugin's Python setup.
+
+Files are never overwritten: a name in use gets "-2", "-3". Videos are not offered. The catalog is not changed.
+
 ## If it fails
 If Apply Auto color stops during Auto or Denoise, the message names the photo. The photos after it were not changed; that one may be partly done. If it stops during Texture, Clarity and Dehaze, Auto and Denoise are finished and kept; run `setup.ps1` again if it repeats, and check the log. If it says the command is already running after Lightroom crashed, wait 10 minutes.
 
-For the other commands, run `setup.ps1` again, then check the log path shown in the error message (`planespotter.log` in your temp folder).
+For the other commands and the export, run `setup.ps1` again, then check the log path shown in the error message (`planespotter.log` in your temp folder).
 
 ## Credits
-Detector: RF-DETR Small by Roboflow (Apache-2.0), COCO weights, ONNX conversion from https://huggingface.co/open-noodle/rfdetr-small at revision `2273529e3faaf306659186df6da4333bc2a763dc`. Outline model, used for cropping: RF-DETR Seg Small by Roboflow (Apache-2.0), COCO weights, ONNX conversion from https://huggingface.co/Younicorn/rf-detr-seg-small-ONNX at revision `6d296b3922367529922291eb5497791f6e1ee40a`. Photos are processed on this PC and are not sent anywhere.
+Detector: RF-DETR Small by Roboflow (Apache-2.0), COCO weights, ONNX conversion from https://huggingface.co/open-noodle/rfdetr-small at revision `2273529e3faaf306659186df6da4333bc2a763dc`. Outline model, used for cropping: RF-DETR Seg Small by Roboflow (Apache-2.0), COCO weights, ONNX conversion from https://huggingface.co/Younicorn/rf-detr-seg-small-ONNX at revision `6d296b3922367529922291eb5497791f6e1ee40a`. Text detector and reader, used for sorting: PP-OCRv5 mobile by PaddlePaddle (Apache-2.0), from https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx at revision `e6f4fa85f00e168c862bc462aebca69eef9b3d3d` and https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx at revision `3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b`. Aircraft database: tar1090-db (https://github.com/wiedehopf/tar1090-db, branch `csv`), based on data from Mictronics; it states no licence, so setup downloads it and it is not redistributed. Similarity: DINOv2 Small by Meta (Apache-2.0), ONNX conversion from https://huggingface.co/onnx-community/dinov2-small at revision `8b1f705a3a7f6f062f6bdd21986c1583d3ef105d`; the conversion states no licence of its own. Online search: https://www.adsbdb.com.
+
+Photos are processed on this PC and are not sent anywhere. With the online search ticked, the registration text is sent to adsbdb.com.
 
 ## Tests
 `planespotter.lrplugin\.venv\Scripts\python.exe -m pytest tests`, run from `d:\Coding\Planespotter`.

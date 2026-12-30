@@ -34,7 +34,8 @@ def plan(tmp_path, monkeypatch, image, box, straightened="1", margin="0.3",
     path = tmp_path / "a.png"
     image.save(path)
     return main.process(Fake(), Fake(), [str(path), "AB", "6000", "4000", "0", "0", "1",
-                                         "1", "0", margin, straightened])
+                                         "1", "0", margin, margin, "0.1", "0.1",
+                                         straightened])
 
 
 def cropped(image, crop):

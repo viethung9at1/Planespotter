@@ -1,4 +1,5 @@
 -- Helpers shared by the menu commands.
+local LrDate = import "LrDate"
 local LrDialogs = import "LrDialogs"
 local LrExportSession = import "LrExportSession"
 local LrFileUtils = import "LrFileUtils"
@@ -45,10 +46,15 @@ function Common.clearFolder(folder)
 end
 
 -- Shows a message and returns false if setup.ps1 has not been run.
--- `extraModel` is a second model file that the command needs.
-function Common.checkSetUp(title, extraModel)
-    local needed = { python, model }
-    if extraModel then needed[#needed + 1] = Common.join(_PLUGIN.path, "engine", "models", extraModel) end
+-- `extra` is a further file in engine/models that the command needs, or a list of them.
+-- `noDetector` is for a command that does not look at pictures.
+function Common.checkSetUp(title, extra, noDetector)
+    local needed = { python }
+    if not noDetector then needed[2] = model end
+    if type(extra) == "string" then extra = { extra } end
+    for _, file in ipairs(extra or {}) do
+        needed[#needed + 1] = Common.join(_PLUGIN.path, "engine", "models", file)
+    end
     for _, path in ipairs(needed) do
         if not LrFileUtils.exists(path) then
             LrDialogs.message(title, "Planespotter is not set up. Run setup.ps1, then try again.\n\n"
@@ -174,6 +180,23 @@ function Common.write(catalog, name, action)
     if status ~= "executed" then
         error("The catalog is busy; the changes were not saved.", 0)
     end
+end
+
+-- A new review collection for one run, named by date and time, in the collection set
+-- `name` inside `parent` (nil = at the top). The set and the collection are made in
+-- writes of their own, as a new one can only be used after the write that created it.
+function Common.reviewCollection(catalog, name, parent)
+    local set, collection
+    Common.write(catalog, "Create review collection", function()
+        set = catalog:createCollectionSet(name, parent, true)
+    end)
+    assert(set, "Lightroom did not create the collection set.")
+    local time = LrDate.timeToUserFormat(LrDate.currentTime(), "%Y-%m-%d %H.%M.%S")
+    Common.write(catalog, "Create review collection", function()
+        collection = catalog:createCollection(time, set, true)
+    end)
+    assert(collection, "Lightroom did not create the collection.")
+    return collection
 end
 
 -- A new temporary folder, removed when the task ends.
