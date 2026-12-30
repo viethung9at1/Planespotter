@@ -292,14 +292,34 @@ local function setKeywords(photo, result, state)
     end
 end
 
--- What a later run and the export need to know, kept on the photo.
+-- The Sort note: what is left to check on the photo; nil if nothing.
+local function sortNote(result)
+    if result.status == "none" then return "Not sorted: no aircraft found" end
+    if result.status == "review" then return "Not sorted: " .. result.reason end
+    if result.mainUnread then
+        return "Sorted, check: largest aircraft not read (" .. result.reason .. ")"
+    end
+    if result.reason ~= "" then return "Sorted, check: " .. result.reason end
+end
+
+-- The note, and what a later run and the export need to know, kept on the photo.
 local function remember(photo, result)
     local function set(name, value)
         photo:setPropertyForPlugin(_PLUGIN, name, value)
     end
     set("sortResult", result.status ~= "found" and result.status or nil)
+    if leftAlone(result) then -- its place in review is kept, and so is its note
+        local note = photo:getPropertyForPlugin(_PLUGIN, "sortNote")
+        -- unless it has none yet (sorted before 1.5.1), or the note is of a lookup of
+        -- your keywords that failed in between
+        if not note or note:find("^Not sorted") then
+            set("sortNote", "Sorted, check: largest aircraft not read")
+        end
+        return
+    end
+    set("sortNote", sortNote(result))
     -- a failed lookup of your keywords says nothing new about which aircraft is which
-    if leftAlone(result) or result.keyword and result.status == "review" then return end
+    if result.keyword and result.status == "review" then return end
     local unread
     if result.status == "found" and not result.keyword
         and (result.mainUnread or result.reason ~= "") then
@@ -378,6 +398,21 @@ local function useSimilar(catalog, photos, context, progress, state)
 
     for id, result in pairs(found) do
         state.results[id] = result
+    end
+
+    -- Those similar to several registrations are not filed again, but their notes say why.
+    local noted = {}
+    for _, photo in ipairs(photos) do
+        local result = found[photo.localIdentifier]
+        if result and not result.similar then noted[#noted + 1] = photo end
+    end
+    if #noted > 0 then
+        Common.write(catalog, TITLE, function()
+            for _, photo in ipairs(noted) do
+                photo:setPropertyForPlugin(_PLUGIN, "sortNote",
+                    sortNote(found[photo.localIdentifier]))
+            end
+        end)
     end
 end
 

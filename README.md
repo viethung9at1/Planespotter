@@ -5,7 +5,7 @@ A Lightroom Classic plugin for aircraft photos, with four commands and an export
 - **Crop aircraft** finds the aircraft and crops around it, with the fuselage on the horizontal centre line. You choose the ratio (16:9 by default, nine others, or your own), the space left, right, above and below the aircraft, and what to do with several aircraft. It can also straighten tilted photos with Lightroom's Level. Each photo gets a crop note.
 - **Fix dark corners** evens out dark corners in clear sky, using the lens profile and the manual Vignetting sliders.
 - **Apply Auto color** runs Auto tone and Auto white balance on all selected photos, and AI Denoise on raw photos with a strength chosen from the ISO and your edits. It then chooses Texture, Clarity and Dehaze for each photo from how the aircraft looks. You tick which sliders it may set. Denoise needs Lightroom Classic 15.3 or later.
-- **Sort by aircraft type** reads the registrations on the aircraft (for example VN-A888), looks up their types (A359), and files the photo in collections by type and registration, with keywords if you like. A photo whose largest aircraft cannot be read can take its registration from a similar photo taken seconds apart.
+- **Sort by aircraft type** reads the registrations on the aircraft (for example VN-A888), looks up their types (A359), and files the photo in collections by type and registration, with keywords if you like. A photo whose largest aircraft cannot be read can take its registration from a similar photo taken seconds apart. A sort note on the photo says what is left to check.
 - **Planespotter - by aircraft type**, a choice in Lightroom's Export dialog, puts the exported files in folders by type and registration, as the keywords of the sorted photos say.
 
 Edits are ordinary Lightroom settings, so you can change or undo them. Photos that need checking go into a review collection: Crop and Sort make a new one for each run (under "Planespotter - Crop review" and "Registration review"), and Fix dark corners uses "Planespotter - Needs review". Photos are processed on your PC and are not uploaded. If "Search online" is ticked while sorting or exporting, a registration that the local database cannot settle is sent to [adsbdb.com](https://www.adsbdb.com); only that text is sent.
@@ -88,7 +88,7 @@ flowchart TB
 | [Crop aircraft](#crop-aircraft) | `CropAircraft.lua`, `Metadata.lua` (crop note) | `main.py` | `detect.py` (finds the aircraft), `fuselage.py` (outlines it and finds the fuselage), `geometry.py` (crop maths), `blank.py` (empty corners after straightening) |
 | [Fix dark corners](#fix-dark-corners) | `FixCorners.lua`, `Calibration.lua` (first run) | `fix_corners.py`; `make_gray.py` and `calibrate.py` (first run) | `detect.py`, `geometry.py`, `vignette.py` (sky brightness) |
 | [Apply Auto color](#apply-auto-color) | `AutoColor.lua`, `Denoise.lua`, `Presence.lua` | `presence.py` | `detect.py`, `vignette.py` |
-| [Sort by aircraft type](#sort-by-aircraft-type) | `SortByType.lua`, `Identify.lua`, `Metadata.lua` (what Sort remembers) | `identify.py` | `detect.py`, `fuselage.py` (outline), `ocr.py` (reads the lettering), `registry.py` (aircraft database and matching), `online.py` (adsbdb search) |
+| [Sort by aircraft type](#sort-by-aircraft-type) | `SortByType.lua`, `Identify.lua`, `Metadata.lua` (sort note, what Sort remembers) | `identify.py` | `detect.py`, `fuselage.py` (outline), `ocr.py` (reads the lettering), `registry.py` (aircraft database and matching), `online.py` (adsbdb search) |
 | [Similar photos](#similar-photos) (part of Sort) | `Similar.lua` | `similar.py` | `detect.py`, `fuselage.py` (cuts out the aircraft) |
 | [Export by aircraft type](#export-by-aircraft-type) | `ExportByType.lua`, `Identify.lua` | `identify.py` (only to look up types) | `registry.py`, `online.py` |
 
@@ -247,9 +247,9 @@ A weak reading also counts if at least 3 variants agree on it and the end of the
 |---|---|
 | Collections in "Planespotter - Aircraft types" | A set per type with a collection per registration, "No aircraft", a review collection per run, and "Registration from similar photos" |
 | Keywords (if ticked) | Under "Aircraft registration" and "Aircraft type" |
-| Plugin fields on the photo | `sortResult` (review or none), `mainRegistration` (on the largest aircraft), `mainUnread` (something is left to check) |
+| Plugin fields on the photo | `sortNote` ("Sort note" in the Metadata panel: what is left to check, else empty), and hidden: `sortResult` (review or none), `mainRegistration` (on the largest aircraft), `mainUnread` (something is left to check) |
 
-A later run moves a photo to its new collections. A keyword that you typed is never removed while something on the photo is unresolved.
+A later run moves a photo to its new collections and replaces its sort note; only a partly read photo whose keywords you have not changed keeps the note, as it keeps its place in review. A keyword that you typed is never removed while something on the photo is unresolved.
 
 ### Similar photos
 

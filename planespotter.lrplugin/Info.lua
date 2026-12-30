@@ -35,7 +35,7 @@ return {
         file = "ExportByType.lua",
     },
 
-    LrMetadataProvider = "Metadata.lua", -- the crop note, and what Sort remembers
+    LrMetadataProvider = "Metadata.lua", -- the notes, and what Sort remembers
 
-    VERSION = { major = 1, minor = 5, revision = 0 },
+    VERSION = { major = 1, minor = 5, revision = 1 },
 }

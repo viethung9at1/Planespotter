@@ -51,7 +51,7 @@ With different values it is 100 / (100 + Left + Right) of the width, for example
 To change a photo you already cropped, run the command again with other values. If the aircraft was cut off by a manual crop, use Reset Crop first.
 
 ## Crop note
-Each run writes a read-only "Crop note" field on every photo it looks at. To see it, choose `All Plug-in Metadata` in the Metadata panel. Examples: `Not cropped: aircraft cannot fit whole in 3:2`, `Cropped, check: low confidence`. It is replaced on each run, and emptied when there is nothing to check.
+Each run writes a read-only "Crop note" field on every photo it looks at. To see it, open the Metadata panel in the Library module. The menu left of the word "Metadata" in the panel's header says `Default`: switch it to `All Plug-in Metadata`. Examples: `Not cropped: aircraft cannot fit whole in 3:2`, `Cropped, check: low confidence`. It is replaced on each run, and emptied when there is nothing to check.
 
 ## Review collections (cropping)
 Each run that has something to review makes its own collection, named by date and time:
@@ -110,7 +110,7 @@ To measure again (for example after a Lightroom update), delete `planespotter.lr
 1. Select one or more photos, in the Library grid or the filmstrip. Fixing before cropping works best, because more of the darkening is visible.
 2. Choose `File > Plug-in Extras > Fix dark corners`.
 3. Wait for the progress bar, then read the summary.
-4. Open the "Planespotter - Needs review" collection and check those photos.
+4. Open the "Planespotter - Needs review" collection and check those photos. Fix dark corners writes no note on a photo, so photos there may have none; its summary gives the reasons.
 
 **What it does:** turns on `Enable Profile Corrections` where it is off, then sets `Lens Corrections > Manual > Vignetting` Amount and Midpoint so that the clear sky is even. It exports each photo up to 3 times to check the result. Everything stays editable. Cancelling puts unfinished photos back to their original lens settings; finished photos keep their result.
 
@@ -305,6 +305,19 @@ The lower value for photos at most 5 seconds apart comes from one session of abo
 
 **Retired or very new aircraft** can be missing from both sources, even when the registration was read correctly. Then add two keywords: the registration inside "Aircraft registration" and the ICAO type code, for example `A388`, inside "Aircraft type". The type keyword is only used if the lookup finds no single type, and, with several registrations, only if it is clear which one it belongs to: exactly one has no type and exactly one type keyword is left over. If you change a registration, remove the old type keyword too.
 
+### Sort note
+Each run writes a read-only "Sort note" field on every photo it looks at, also with keywords unticked. To see it, open the Metadata panel in the Library module. The menu left of the word "Metadata" in the panel's header says `Default`: switch it to `All Plug-in Metadata`.
+
+| Sort note | When |
+|---|---|
+| `Not sorted: no registration found` (or another reason below) | No registration for certain; the photo is in this run's review collection |
+| `Not sorted: no aircraft found` | The photo is in "No aircraft" |
+| `Sorted, check: largest aircraft not read (no registration found)` | Filed under what was read; the reason says why the largest aircraft was not |
+| `Sorted, check: type of the keyword's registration not found` (or another reason below) | Filed, with something else left to check |
+| empty | Nothing to check, also for a registration from a similar photo |
+
+The note is replaced on each run, so it empties once a run reads the registration or takes it from your keyword. One exception: a partly read photo whose keywords you have not changed keeps its note, as it keeps its place in review. Fix dark corners writes no note, so photos in "Planespotter - Needs review" may have none.
+
 ### Why a photo needs review
 The summary counts these. A photo with "largest aircraft not read" is filed under what was read and is also in review.
 
@@ -332,7 +345,7 @@ What was read on each photo, with scores, is written to `planespotter.log` in yo
 - The detector only knows aeroplanes, so helicopters and very small aircraft can end up in "No aircraft".
 
 ### Undo
-`Ctrl+Z` once per batch of 20 takes the photos out of the collections and removes the keywords again. Creating the collections and the keywords are separate Undo steps, and filing photos from similar photos is one more step. You can also delete the "Planespotter - Aircraft types" set; the photos stay in the catalog.
+`Ctrl+Z` once per batch of 20 takes the photos out of the collections and removes the keywords again. Creating the collections and the keywords are separate Undo steps. Filing photos from similar photos is one more step, and so are the notes of photos similar to several registrations. You can also delete the "Planespotter - Aircraft types" set; the photos stay in the catalog.
 
 ## Export by aircraft type
 **Not yet confirmed inside Lightroom.**
