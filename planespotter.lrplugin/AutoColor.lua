@@ -16,6 +16,7 @@ local Denoise = require "Denoise"
 local Presence = require "Presence"
 
 local TITLE = "Apply Auto color"
+local REVIEW = "Planespotter - Color review" -- the set that holds one collection per run
 local STALE_AFTER = 600 -- seconds; an older "running" mark is left over from a crash
 local STEP = 0.25 -- seconds between checks
 local OPEN_TIMEOUT, OPEN_MINIMUM, OPEN_STABLE = 30, 2, 1 -- seconds
@@ -199,8 +200,9 @@ local function asShot(settings)
     return (settings.WhiteBalance or "As Shot") == "As Shot"
 end
 
--- What to do with a photo, decided without opening it. Counts what is left out.
-local function plan(photo, options, totals)
+-- What to do with a photo, decided without opening it. Counts what is left out, and
+-- flags what is a problem.
+local function plan(photo, options, totals, flag)
     local settings = photo:getDevelopSettings()
     local todo = { tone = options.tone, whiteBalance = options.whiteBalance }
 
@@ -211,6 +213,7 @@ local function plan(photo, options, totals)
         elseif Common.oldProcess(settings) then
             todo.tone, todo.whiteBalance = false, false
             totals.oldProcess = totals.oldProcess + 1
+            flag(photo, "old process version")
         elseif options.whiteBalance and not asShot(settings) then
             todo.whiteBalance = false
             totals.manualWhiteBalance = totals.manualWhiteBalance + 1
@@ -220,9 +223,17 @@ local function plan(photo, options, totals)
     if options.denoise then
         local format = photo:getRawMetadata("fileFormat")
         local iso = photo:getRawMetadata("isoSpeedRating")
-        if (format ~= "RAW" and format ~= "DNG") or not iso or iso <= 0
-            or Denoise.hasEnhance(settings) then
+        local raw = format == "RAW" or format == "DNG"
+        local enhanced = Denoise.hasEnhance(settings)
+        if not raw or not iso or iso <= 0 or enhanced then
             totals.notPossible = totals.notPossible + 1
+            if not enhanced then
+                if not iso or iso <= 0 then
+                    if raw then flag(photo, "Denoise not possible, no ISO") end
+                elseif Denoise.amountFor(iso, settings, options.amounts) > 0 then
+                    flag(photo, "Denoise not possible, not raw")
+                end
+            end
         -- Auto tone changes the amount, so then it is worked out afterwards.
         elseif not todo.tone and Denoise.amountFor(iso, settings, options.amounts) == 0 then
             totals.notNeeded = totals.notNeeded + 1
@@ -318,8 +329,8 @@ local function restoreUnticked(catalog, photo, before, ticked)
     end
 end
 
-local function processPhoto(catalog, photo, options, totals, session, progress, caption)
-    local todo = plan(photo, options, totals)
+local function processPhoto(catalog, photo, options, totals, session, progress, caption, flag)
+    local todo = plan(photo, options, totals, flag)
     if not (todo.tone or todo.whiteBalance or todo.iso) then return end
 
     session.opened = true
@@ -349,7 +360,10 @@ local function processPhoto(catalog, photo, options, totals, session, progress, 
         end)
     end
     if applied then totals.applied = totals.applied + 1 end
-    if noEffect then totals.noEffect = totals.noEffect + 1 end
+    if noEffect then
+        totals.noEffect = totals.noEffect + 1
+        flag(photo, "Auto had no effect")
+    end
 
     if not todo.iso then return end
     local amount = Denoise.amountFor(todo.iso, photo:getDevelopSettings(), options.amounts)
@@ -360,6 +374,7 @@ local function processPhoto(catalog, photo, options, totals, session, progress, 
     ensureOpen(catalog, photo, todo)
     if panelState().denoiseEnabled == false then
         totals.notPossible = totals.notPossible + 1
+        flag(photo, "Denoise not possible, unavailable for this photo")
         return
     end
     progress:setCaption(caption .. ": Denoise")
@@ -368,8 +383,10 @@ local function processPhoto(catalog, photo, options, totals, session, progress, 
 end
 
 -- The last step, on the photos as Auto and Denoise left them. `done` of `total` is the
--- progress made before it. Returns the error message if it failed.
-local function addPresence(context, catalog, photos, limits, totals, progress, done, total)
+-- progress made before it. Marks in `finished` the photos it gets through. Returns the
+-- error message if it failed.
+local function addPresence(context, catalog, photos, limits, totals, progress, done, total,
+    flag, finished)
     local prefs = LrPrefs.prefsForPlugin()
     local folder = Common.tempFolder(context)
     for first = 1, #photos, BATCH_SIZE do
@@ -384,14 +401,78 @@ local function addPresence(context, catalog, photos, limits, totals, progress, d
             first, first + #batch - 1, #photos, Presence.names(limits)))
 
         -- Plain pcall cannot yield.
-        local ok, message = LrTasks.pcall(Presence.processBatch,
-            catalog, batch, limits, folder, progress, totals)
-        if not ok then return tostring(message) end
+        local ok, result = LrTasks.pcall(Presence.processBatch,
+            catalog, batch, limits, folder, progress, totals, flag)
+        if not ok then
+            for i = first, #photos do
+                flag(photos[i], Presence.names(limits) .. " not finished")
+            end
+            return tostring(result)
+        end
+        if result then
+            for _, photo in ipairs(batch) do
+                finished[photo.localIdentifier] = true
+            end
+        end
         Common.clearFolder(folder)
     end
 end
 
-local function summary(totals, options, canceled)
+-- Writes the Color note of each photo with something to check, empties the note of the
+-- other `finished` ones, and puts the former in this run's review collection, which it
+-- returns. One Undo step. `checks` holds the reasons by photo.localIdentifier.
+local function record(catalog, photos, checks, finished)
+    local review, notes = {}, {}
+    for _, photo in ipairs(photos) do
+        local reasons = checks[photo.localIdentifier]
+        if reasons then
+            review[#review + 1] = photo
+            notes[#notes + 1] = { photo, "Check: " .. table.concat(reasons, "; ") }
+        elseif finished[photo.localIdentifier] then
+            notes[#notes + 1] = { photo, false }
+        end
+    end
+    if #notes == 0 then return end
+
+    local collection
+    if #review > 0 then collection = Common.reviewCollection(catalog, REVIEW) end
+    Common.write(catalog, TITLE, function()
+        for _, entry in ipairs(notes) do
+            entry[1]:setPropertyForPlugin(_PLUGIN, "colorNote", entry[2] or nil)
+        end
+        if collection then collection:addPhotos(review) end
+    end)
+    return collection
+end
+
+-- The summary's part about review. `saved` and `result` are what `record` came back with.
+local function reviewLines(checks, saved, result)
+    local number, counts = 0, {}
+    for _, reasons in pairs(checks) do
+        number = number + 1
+        for _, reason in ipairs(reasons) do
+            counts[reason] = (counts[reason] or 0) + 1
+        end
+    end
+    local lines = { "Needs review: " .. number }
+    local reasons = {}
+    for reason, count in pairs(counts) do
+        reasons[#reasons + 1] = "  " .. reason .. ": " .. count
+    end
+    if #reasons > 0 then
+        table.sort(reasons)
+        lines[#lines + 1] = "\nReview reasons:\n" .. table.concat(reasons, "\n")
+    end
+    if not saved then
+        lines[#lines + 1] = "\nCOULD NOT SAVE the Color notes and review collection: "
+            .. tostring(result)
+    elseif result then
+        lines[#lines + 1] = "\nTo check: " .. REVIEW .. " > " .. result:getName()
+    end
+    return table.concat(lines, "\n")
+end
+
+local function summary(totals, options, canceled, review)
     local lines = {}
     local presence = Presence.names(options.limits)
     local function add(label, count, always)
@@ -413,6 +494,7 @@ local function summary(totals, options, canceled)
     add("Could not be analysed or exported", totals.notAnalysed)
     add("Videos skipped", totals.videos)
     add("Missing originals skipped", totals.missing)
+    lines[#lines + 1] = review
     if canceled then
         -- With the last step, photos can be done by Auto and Denoise but not by it.
         lines[#lines + 1] = options.presence
@@ -469,6 +551,18 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterAutoColor", function(con
     local developCount = develops and #photos or 0
     local total = developCount + (options.presence and #photos or 0)
 
+    -- Reasons to review, and the photos that every step is through with; both by
+    -- photo.localIdentifier.
+    local checks, finished = {}, {}
+    local function flag(photo, reason)
+        local list = checks[photo.localIdentifier] or {}
+        checks[photo.localIdentifier] = list
+        for _, known in ipairs(list) do
+            if known == reason then return end
+        end
+        list[#list + 1] = reason
+    end
+
     local session = { opened = false }
     local failure
     for i, photo in ipairs(develops and photos or {}) do
@@ -480,8 +574,11 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterAutoColor", function(con
 
         -- Plain pcall cannot yield.
         local ok, message = LrTasks.pcall(processPhoto,
-            catalog, photo, options, totals, session, progress, caption)
-        if not ok then
+            catalog, photo, options, totals, session, progress, caption, flag)
+        if ok then
+            if not options.presence then finished[photo.localIdentifier] = true end
+        else
+            flag(photo, "the run stopped here, may be partly done")
             failure = "Stopped at " .. photo:getFormattedMetadata("fileName") .. ".\n"
                 .. tostring(message)
             break
@@ -501,18 +598,22 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterAutoColor", function(con
     local presenceFailure
     if options.presence and not failure and not progress:isCanceled() then
         presenceFailure = addPresence(context, catalog, photos, options.limits, totals,
-            progress, developCount, total)
+            progress, developCount, total, flag, finished)
     end
 
     local canceled = progress:isCanceled()
     progress:done()
+
+    -- Also after an error, so that what was found is not lost.
+    local review = reviewLines(checks,
+        LrTasks.pcall(record, catalog, photos, checks, finished))
 
     if failure then
         LrDialogs.message(TITLE, failure
             .. "\n\nThe remaining photos were not changed. That photo may be partly done."
             .. (options.presence and "\nThe step for " .. Presence.names(options.limits)
                 .. " has not started." or "")
-            .. "\n\nBefore the error:\n" .. summary(totals, options, false), "critical")
+            .. "\n\nBefore the error:\n" .. summary(totals, options, false, review), "critical")
         return
     end
     if presenceFailure then
@@ -521,8 +622,8 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterAutoColor", function(con
             .. "\nNot finished on this batch and the remaining photos: "
             .. Presence.names(options.limits) .. "."
             .. "\nRun setup.ps1 again if this repeats. Log: " .. Common.logPath
-            .. "\n\nBefore the error:\n" .. summary(totals, options, false), "critical")
+            .. "\n\nBefore the error:\n" .. summary(totals, options, false, review), "critical")
         return
     end
-    LrDialogs.message(TITLE, summary(totals, options, canceled), "info")
+    LrDialogs.message(TITLE, summary(totals, options, canceled, review), "info")
 end)

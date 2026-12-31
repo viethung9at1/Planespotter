@@ -62,13 +62,15 @@ local function analyse(rendered, limits, folder)
 end
 
 -- Exports, measures and sets one batch, as one Undo step. Adds to `totals` only once
--- the batch is through. Returns without changes on Cancel.
-function Presence.processBatch(catalog, photos, limits, folder, progress, totals)
+-- the batch is through, and then returns true. Returns without changes on Cancel.
+-- `flag(photo, reason)` is called for each photo to review.
+function Presence.processBatch(catalog, photos, limits, folder, progress, totals, flag)
     local wanted, sliders = {}, {}
     for _, photo in ipairs(photos) do
         local list = Presence.toSet(photo, limits)
         if #list > 0 and Common.oldProcess(photo:getDevelopSettings()) then
             totals.presenceOld = totals.presenceOld + 1 -- it does not have all three sliders
+            flag(photo, "old process version")
         elseif #list > 0 then
             wanted[#wanted + 1] = photo
             sliders[photo.localIdentifier] = list
@@ -76,7 +78,7 @@ function Presence.processBatch(catalog, photos, limits, folder, progress, totals
             totals.presenceKept = totals.presenceKept + 1
         end
     end
-    if #wanted == 0 then return end
+    if #wanted == 0 then return true end
 
     local rendered, failed = Common.export(wanted, folder, progress, SIZE)
     if progress:isCanceled() then return end
@@ -84,13 +86,19 @@ function Presence.processBatch(catalog, photos, limits, folder, progress, totals
     if progress:isCanceled() then return end
 
     local changes, unneeded, noAircraft, unreadable = {}, 0, 0, #failed
+    local problems = {} -- photo and why it needs review
+    for _, photo in ipairs(failed) do
+        problems[#problems + 1] = { photo, "export failed" }
+    end
     for id, item in ipairs(rendered) do
         local result = results[id]
         if result.action == "keep" then
             if result.reason == "no sure aircraft found" then
                 noAircraft = noAircraft + 1
+                problems[#problems + 1] = { item.photo, result.reason }
             else
                 unreadable = unreadable + 1
+                problems[#problems + 1] = { item.photo, "could not be analysed" }
             end
         else
             local settings = {}
@@ -127,6 +135,10 @@ function Presence.processBatch(catalog, photos, limits, folder, progress, totals
     totals.presenceNotNeeded = totals.presenceNotNeeded + unneeded
     totals.noAircraft = totals.noAircraft + noAircraft
     totals.notAnalysed = totals.notAnalysed + unreadable
+    for _, problem in ipairs(problems) do
+        flag(problem[1], problem[2])
+    end
+    return true
 end
 
 return Presence

@@ -11,7 +11,7 @@ local Calibration = require "Calibration"
 local BATCH_SIZE = 20
 local MAX_PASSES = 3 -- measurements per photo, as in fix_corners.py
 local SIZE = 1500
-local COLLECTION = "Planespotter - Needs review"
+local REVIEW = "Planespotter - Corner review" -- the set that holds one collection per run
 local TITLE = "Fix dark corners"
 local LENS_KEYS = { "EnableLensCorrections", "LensProfileEnable", "LensProfileSetup",
     "VignetteAmount", "VignetteMidpoint" }
@@ -169,12 +169,16 @@ local function processBatch(catalog, items, folder, progress, caption)
     if #pending > 0 then error("The corner analysis did not finish.", 0) end
 end
 
-local function tally(items, totals, review)
+-- Counts the finished photos. `notes` gets each one with its Corner note, false to empty
+-- it, and `review` those to check.
+local function tally(items, totals, review, notes)
     for _, item in ipairs(items) do
         if item.finished then
+            local note = false
             if item.exportFailed then
                 totals.failed = totals.failed + 1
                 review[#review + 1] = item.photo
+                note = "Not corrected: export failed"
             else
                 local amount, midpoint = sliders(item.photo:getDevelopSettings())
                 local oldAmount, oldMidpoint = sliders(item.original)
@@ -183,29 +187,37 @@ local function tally(items, totals, review)
                 local key = corrected and (flagged and "flagged" or "corrected")
                     or (flagged and "unchanged" or "even")
                 totals[key] = totals[key] + 1
-                if flagged then review[#review + 1] = item.photo end
+                if flagged then
+                    review[#review + 1] = item.photo
+                    note = (corrected and "Corrected, check: " or "Not corrected: ")
+                        .. table.concat(item.reasons, "; ")
+                end
                 for _, reason in ipairs(item.reasons) do
                     totals.reasons[reason] = (totals.reasons[reason] or 0) + 1
                 end
             end
+            notes[#notes + 1] = { item.photo, note }
         end
     end
 end
 
-local function addToReview(catalog, photos, state)
-    if #photos == 0 then return end
-    -- A new collection can only be used after the write that created it.
-    if not state.collection then
-        Common.write(catalog, "Create review collection", function()
-            state.collection = catalog:createCollection(COLLECTION, nil, true)
-        end)
+-- Writes the notes and adds the photos to check to this run's review collection.
+local function record(catalog, notes, review, state)
+    if #notes == 0 then return end
+    if #review > 0 and not state.collection then
+        state.collection = Common.reviewCollection(catalog, REVIEW)
     end
     Common.write(catalog, TITLE, function()
-        state.collection:addPhotos(photos)
+        for _, entry in ipairs(notes) do
+            entry[1]:setPropertyForPlugin(_PLUGIN, "cornerNote", entry[2] or nil)
+        end
+        if #review > 0 then
+            state.collection:addPhotos(review)
+        end
     end)
 end
 
-local function summary(totals, canceled, note)
+local function summary(totals, canceled, note, collection)
     local lines = {
         "Corrected: " .. totals.corrected,
         "Already even: " .. totals.even,
@@ -222,6 +234,9 @@ local function summary(totals, canceled, note)
     if #reasons > 0 then
         table.sort(reasons)
         lines[#lines + 1] = "\nReview reasons:\n" .. table.concat(reasons, "\n")
+    end
+    if collection then
+        lines[#lines + 1] = "\nTo check: " .. REVIEW .. " > " .. collection:getName()
     end
     if canceled then
         lines[#lines + 1] = "\nCanceled. Unfinished photos were put back to their original "
@@ -281,20 +296,21 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterCorners", function(conte
         -- Not in a cleanup handler: a catalog write may yield.
         local left = unfinished(items)
         local restored, why = LrTasks.pcall(apply, catalog, left, originalSettings)
-        local warning = ""
+        local warning, review, notes = "", {}, {}
         if not restored then
             local names = {}
             for i, item in ipairs(left) do
                 names[i] = item.photo:getFormattedMetadata("fileName")
+                review[#review + 1] = item.photo
+                notes[#notes + 1] = { item.photo, "Check: lens settings could not be put back" }
             end
             warning = "COULD NOT PUT BACK the lens settings of: " .. table.concat(names, ", ")
                 .. " (" .. tostring(why) .. "). Use Undo.\n\n"
         end
 
-        local review = {}
-        tally(items, totals, review)
-        local added, addError = LrTasks.pcall(addToReview, catalog, review, state)
-        if ok and not added then ok, message = false, addError end
+        tally(items, totals, review, notes)
+        local recorded, recordError = LrTasks.pcall(record, catalog, notes, review, state)
+        if ok and not recorded then ok, message = false, recordError end
 
         if not ok or not restored then
             progress:done()
@@ -303,7 +319,8 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterCorners", function(conte
                 .. (restored and "\n\nUnfinished photos were put back to their original settings."
                     or "")
                 .. "\nRun setup.ps1 again if this repeats. Log: " .. logPath
-                .. "\n\nBefore the error:\n" .. summary(totals, false, note), "critical")
+                .. "\n\nBefore the error:\n" .. summary(totals, false, note, state.collection),
+                "critical")
             return
         end
         Common.clearFolder(folder)
@@ -311,5 +328,5 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterCorners", function(conte
 
     local canceled = progress:isCanceled()
     progress:done()
-    LrDialogs.message(TITLE, summary(totals, canceled, note), "info")
+    LrDialogs.message(TITLE, summary(totals, canceled, note, state.collection), "info")
 end)

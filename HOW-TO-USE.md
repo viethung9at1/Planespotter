@@ -60,7 +60,7 @@ Planespotter - Crop review
   2026-12-30 14.05.10
   2026-12-30 16.40.32
 ```
-Runs are never merged, and Crop never empties these collections. Delete any of them when you are done. The "Planespotter - Needs review" collection of earlier versions stays as it is; Crop no longer adds to it.
+Runs are never merged, and Crop never empties these collections. Delete any of them when you are done. The "Planespotter - Needs review" collection of earlier versions stays as it is; no command adds to it now.
 
 ## Why a cropped photo needs review
 | Reason | What to do |
@@ -110,11 +110,16 @@ To measure again (for example after a Lightroom update), delete `planespotter.lr
 1. Select one or more photos, in the Library grid or the filmstrip. Fixing before cropping works best, because more of the darkening is visible.
 2. Choose `File > Plug-in Extras > Fix dark corners`.
 3. Wait for the progress bar, then read the summary.
-4. Open the "Planespotter - Needs review" collection and check those photos. Fix dark corners writes no note on a photo, so photos there may have none; its summary gives the reasons.
+4. Open this run's review collection, named at the end of the summary, and check those photos. The "Corner note" on each says why.
 
 **What it does:** turns on `Enable Profile Corrections` where it is off, then sets `Lens Corrections > Manual > Vignetting` Amount and Midpoint so that the clear sky is even. It exports each photo up to 3 times to check the result. Everything stays editable. Cancelling puts unfinished photos back to their original lens settings; finished photos keep their result.
 
 A photo whose corners are already even keeps its sliders (the lens profile is still turned on).
+
+### Corner note and review collection
+Each run writes a read-only "Corner note" field on every photo it finishes, for example `Corrected, check: corners uneven` or `Not corrected: not enough clear sky`. It is replaced on each run, and emptied when there is nothing to check. To see it, switch the Metadata panel to `All Plug-in Metadata`.
+
+Each run that has something to review makes its own collection, named by date and time, inside "Planespotter - Corner review". Runs are never merged, and these collections are never emptied.
 
 ### Why a photo needs review
 | Reason | What it means and what to do |
@@ -130,6 +135,7 @@ A photo whose corners are already even keeps its sliders (the lens profile is st
 | Lens profile could not be turned on | No matching lens profile. The sliders were still set. |
 | Orientation unknown, or size does not match its crop settings | Nothing was changed; Lightroom gave unusable information. |
 | Could not be analysed, or export failed | Lens settings were put back; see the log. |
+| Lens settings could not be put back | The run stopped and could not restore this photo. Use Undo. |
 
 ### Limits
 - It needs clear, smooth sky in at least two corners of the photo. Busy ground shots mostly get the lens profile only, and so can very noisy or heavily textured skies.
@@ -139,7 +145,7 @@ A photo whose corners are already even keeps its sliders (the lens profile is st
 - It is slower than cropping, because each photo is exported 2 to 3 times.
 
 ### Undo
-One run makes several Undo steps (turning on the profile, one per measurement, and the review collection), so `Ctrl+Z` must be pressed repeatedly. It is often easier to select the photos and set `Lens Corrections > Manual > Vignetting` Amount back to 0, and untick `Enable Profile Corrections` if it was off before.
+One run makes several Undo steps (turning on the profile, one per measurement, the notes and the review collection), so `Ctrl+Z` must be pressed repeatedly. It is often easier to select the photos and set `Lens Corrections > Manual > Vignetting` Amount back to 0, and untick `Enable Profile Corrections` if it was off before.
 
 ## Apply Auto color
 **The finished command has not yet been confirmed inside Lightroom.** The Auto and Denoise calls it relies on were tried in Lightroom 15.5.1. Try it on a few virtual copies first.
@@ -210,13 +216,28 @@ These amounts are starting values, not Adobe's. Change them in the dialog (0 = o
 | All three sliders | The process version is older than 6.7, or no aircraft is found, or only with low confidence, or the photo could not be exported or analysed. |
 | Everything | Videos and missing originals. |
 
+### Color note and review collection
+Only problems are flagged. A photo with one gets a read-only "Color note", for example `Check: Auto had no effect; no sure aircraft found`, and goes into this run's collection, named by date and time, inside "Planespotter - Color review". To see the note, switch the Metadata panel to `All Plug-in Metadata`.
+
+| Reason | What it means and what to do |
+|---|---|
+| Auto had no effect | The sliders or white balance did not change. Check the photo |
+| Old process version | Auto, or Texture, Clarity and Dehaze, were left out. Update the process version if you want them |
+| Denoise not possible | The photo is not raw but its ISO calls for Denoise, a raw photo has no ISO, or Lightroom says Denoise is unavailable |
+| No sure aircraft found | Texture, Clarity and Dehaze were not set |
+| Export failed, or could not be analysed | Texture, Clarity and Dehaze were not set; see the log |
+| The run stopped here, may be partly done | Check the photo, then run the command again |
+| Texture, Clarity and Dehaze not finished | That step failed. Run the command again |
+
+Values of yours that were kept, Denoise that is already on or not needed, and "no change needed" are not flagged. A later run replaces the note, and empties it when there is nothing to check. A canceled run keeps the old note of a photo it did not finish.
+
 A photo that Auto skips can still be denoised and get Texture, Clarity and Dehaze. "No change needed" means that all amounts came out 0. "Auto had no effect" in the summary means that the sliders or white balance did not change; check those photos.
 
 ### Speed
 Auto and Denoise do photos one at a time. Denoise takes longest: about 10 seconds per photo in a test on this PC with a 24-megapixel raw. The last step adds one export per photo.
 
 ### Undo
-Auto and Denoise give each photo several Undo steps (one more if you left out tone sliders); Texture, Clarity and Dehaze add one Undo step per batch of 20. Press `Ctrl+Z` repeatedly, or use the History panel in Develop on each photo. To be able to compare or discard easily, make virtual copies first.
+Auto and Denoise give each photo several Undo steps (one more if you left out tone sliders); Texture, Clarity and Dehaze add one Undo step per batch of 20, and the notes with the review collection are one more. Press `Ctrl+Z` repeatedly, or use the History panel in Develop on each photo. To be able to compare or discard easily, make virtual copies first.
 
 ## Sort by aircraft type
 **Not yet confirmed inside Lightroom.** The reading and matching pass automated tests, and their thresholds were tuned on only about 15 real photos, shrunk to several sizes. Try about 10 virtual copies first: check the collections and keywords, a second run, a correction, Cancel and Undo.
@@ -255,7 +276,7 @@ Planespotter - Aircraft types
 | No aircraft (people, terminal, scenery) | "No aircraft" |
 | Could not be analysed | This run's review collection |
 
-Each run that has something to review makes its own collection inside "Registration review", named by date and time. When a later run finds everything on a photo, the photo leaves these collections and "No aircraft". "Registration needs review" from earlier versions stays; Sort no longer adds to it, but takes photos out of it in the same way. They are separate from "Planespotter - Needs review", so that sorting never removes a flag set by another command. A type's collection set is found again by its code, so you may rename the part after the code.
+Each run that has something to review makes its own collection inside "Registration review", named by date and time. When a later run finds everything on a photo, the photo leaves these collections and "No aircraft". "Registration needs review" from earlier versions stays; Sort no longer adds to it, but takes photos out of it in the same way. They are separate from the other commands' review collections, so that sorting never removes a flag set by another command. A type's collection set is found again by its code, so you may rename the part after the code.
 
 **How it reads:** it finds every aircraft and its outline, the largest (main) one first, and reads only the lettering on them. Further aircraft under about 400 px long are skipped, and unread ones in the background are not flagged. A registration counts if it is in the database or found online. A single misread character that looks alike (0/O, 1/I, 8/B, 5/S, 2/Z, 6/G) is corrected if only one registration fits. All-letter registrations need their dash to be visible. A registration with a dash is also found when the other words on its line are misread. A weak reading counts if the end of the registration, for example "888" on the nose gear door, is read clearly too, and no other registration was read. Several registrations on one aircraft count only if every one is sure.
 
@@ -316,7 +337,7 @@ Each run writes a read-only "Sort note" field on every photo it looks at, also w
 | `Sorted, check: type of the keyword's registration not found` (or another reason below) | Filed, with something else left to check |
 | empty | Nothing to check, also for a registration from a similar photo |
 
-The note is replaced on each run, so it empties once a run reads the registration or takes it from your keyword. One exception: a partly read photo whose keywords you have not changed keeps its note, as it keeps its place in review. Fix dark corners writes no note, so photos in "Planespotter - Needs review" may have none.
+The note is replaced on each run, so it empties once a run reads the registration or takes it from your keyword. One exception: a partly read photo whose keywords you have not changed keeps its note, as it keeps its place in review.
 
 ### Why a photo needs review
 The summary counts these. A photo with "largest aircraft not read" is filed under what was read and is also in review.

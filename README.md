@@ -8,7 +8,7 @@ A Lightroom Classic plugin for aircraft photos, with four commands and an export
 - **Sort by aircraft type** reads the registrations on the aircraft (for example VN-A888), looks up their types (A359), and files the photo in collections by type and registration, with keywords if you like. A photo whose largest aircraft cannot be read can take its registration from a similar photo taken seconds apart. A sort note on the photo says what is left to check.
 - **Planespotter - by aircraft type**, a choice in Lightroom's Export dialog, puts the exported files in folders by type and registration, as the keywords of the sorted photos say.
 
-Edits are ordinary Lightroom settings, so you can change or undo them. Photos that need checking go into a review collection: Crop and Sort make a new one for each run (under "Planespotter - Crop review" and "Registration review"), and Fix dark corners uses "Planespotter - Needs review". Photos are processed on your PC and are not uploaded. If "Search online" is ticked while sorting or exporting, a registration that the local database cannot settle is sent to [adsbdb.com](https://www.adsbdb.com); only that text is sent.
+Edits are ordinary Lightroom settings, so you can change or undo them. Each command notes on a photo why it needs checking ("Crop note", "Corner note", "Color note", "Sort note") and puts it in a review collection of its own, a new one for each run, under "Planespotter - Crop review", "Planespotter - Corner review", "Planespotter - Color review" or "Registration review". Photos are processed on your PC and are not uploaded. If "Search online" is ticked while sorting or exporting, a registration that the local database cannot settle is sent to [adsbdb.com](https://www.adsbdb.com); only that text is sent.
 
 > **Status: early version.** Crop and Fix dark corners pass automated tests, but neither has been confirmed inside Lightroom yet. For Apply Auto color, the Auto and Denoise calls it relies on were tried in Lightroom 15.5.1, but the finished command has not been confirmed yet. The Texture, Clarity and Dehaze step has never been run inside Lightroom, and its thresholds are estimates tuned on synthetic images only. Sort by aircraft type and the export choice have not been confirmed inside Lightroom either, and their matching thresholds were tuned on only about 15 real photos. The similarity default is provisional. Try everything on virtual copies first.
 
@@ -36,7 +36,7 @@ If you move the folder later, run setup and add the plugin again. After an updat
 
 1. Select one or more photos.
 2. Open `File > Plug-in Extras` and choose a command.
-3. Read the summary, then check the review collection.
+3. Read the summary, then check the review collection. The reason is in the command's note on each photo.
 
 To export into folders, run Sort by aircraft type on the photos first, with keywords saved. Then choose `File > Export`, set `Export To` to `Planespotter - by aircraft type`, and pick an output folder.
 
@@ -86,8 +86,8 @@ flowchart TB
 | Function | Lua files | Engine script | Shared analysis code |
 |---|---|---|---|
 | [Crop aircraft](#crop-aircraft) | `CropAircraft.lua`, `Metadata.lua` (crop note) | `main.py` | `detect.py` (finds the aircraft), `fuselage.py` (outlines it and finds the fuselage), `geometry.py` (crop maths), `blank.py` (empty corners after straightening) |
-| [Fix dark corners](#fix-dark-corners) | `FixCorners.lua`, `Calibration.lua` (first run) | `fix_corners.py`; `make_gray.py` and `calibrate.py` (first run) | `detect.py`, `geometry.py`, `vignette.py` (sky brightness) |
-| [Apply Auto color](#apply-auto-color) | `AutoColor.lua`, `Denoise.lua`, `Presence.lua` | `presence.py` | `detect.py`, `vignette.py` |
+| [Fix dark corners](#fix-dark-corners) | `FixCorners.lua`, `Calibration.lua` (first run), `Metadata.lua` (corner note) | `fix_corners.py`; `make_gray.py` and `calibrate.py` (first run) | `detect.py`, `geometry.py`, `vignette.py` (sky brightness) |
+| [Apply Auto color](#apply-auto-color) | `AutoColor.lua`, `Denoise.lua`, `Presence.lua`, `Metadata.lua` (color note) | `presence.py` | `detect.py`, `vignette.py` |
 | [Sort by aircraft type](#sort-by-aircraft-type) | `SortByType.lua`, `Identify.lua`, `Metadata.lua` (sort note, what Sort remembers) | `identify.py` | `detect.py`, `fuselage.py` (outline), `ocr.py` (reads the lettering), `registry.py` (aircraft database and matching), `online.py` (adsbdb search) |
 | [Similar photos](#similar-photos) (part of Sort) | `Similar.lua` | `similar.py` | `detect.py`, `fuselage.py` (cuts out the aircraft) |
 | [Export by aircraft type](#export-by-aircraft-type) | `ExportByType.lua`, `Identify.lua` | `identify.py` (only to look up types) | `registry.py`, `online.py` |
@@ -170,6 +170,8 @@ flowchart LR
 
 `state.json`, next to the job file, keeps the aircraft boxes, the sky blocks and earlier measurements between passes. After an error or Cancel, unfinished photos get their original lens settings back.
 
+After each batch, a finished photo gets its corner note (emptied if there is nothing to check), and those to check go into this run's collection in "Planespotter - Corner review".
+
 ### Apply Auto color
 
 ```mermaid
@@ -195,6 +197,8 @@ Every step is optional, and values you already set are kept. Denoise comes after
 - goes back to your module and selection at the end.
 
 A second run is refused while one is going on (a mark left by a crash expires after 10 minutes).
+
+**Review.** Only problems are flagged, such as Auto having no effect or no sure aircraft; values of yours that are kept are not. At the end of the run, also after an error, each photo with a problem gets a color note and goes into this run's collection in "Planespotter - Color review", as one Undo step.
 
 **Denoise amount.** `Denoise.lua` picks the amount for the ISO range of the *effective ISO*: ISO × 2^(Exposure + Shadows above 0 ÷ 100) × crop factor (1 ÷ area kept, at most 4).
 

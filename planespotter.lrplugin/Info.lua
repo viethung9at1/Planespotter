@@ -37,5 +37,5 @@ return {
 
     LrMetadataProvider = "Metadata.lua", -- the notes, and what Sort remembers
 
-    VERSION = { major = 1, minor = 5, revision = 1 },
+    VERSION = { major = 1, minor = 6, revision = 0 },
 }
