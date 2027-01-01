@@ -4,7 +4,8 @@ Both run on the CPU. Preprocessing is as in the models' inference.yml. Only text
 lies on the aircraft's outline is read.
 
 A blurred registration can be misread with every character looking sure, so each line is
-read several times, slightly differently, and the readings have to agree.
+read several times, slightly differently, and the readings have to agree. A line that stays
+weak may lean, as lettering seen at an angle does: it is read again with the lean undone.
 """
 import math
 import re
@@ -41,6 +42,19 @@ STRETCHED = 2       # this variant also decides whether a line is worth all of t
 VOTE_LENGTH = 4     # letters and digits from which all variants are read
 AGREE = 6           # of them must read the same, look-alikes folded
 DOUBT = 0.5         # factor on the score when fewer agree
+# A weak line is read again slanted. A slant is the shift sideways per px of height.
+SHAPE = (1.3, 6)    # width / height, both excluded, of a box that could hold a registration
+KINDS = 3           # different characters it must read as; a row of windows is "0000000"
+SLANTS = (-0.4, -0.2, 0.2, 0.4, 0.6)  # the one with the best reading is used
+# A line that is still weak is read many times, for registry.consensus()
+MANY_HEIGHT = 16    # px; smaller boxes are not read that often
+CLOSE_UP = 480      # px; side of the cut-out in which such a line is found again first
+LEAN_VARIANT = (0.15, 0.05, 1)  # shows whether the letters lean right (+) or left (-)
+LEAN_SLANTS = (0.4, 0.8)        # tried on each side for that
+MANY_SLANTS = (0.2, 0.4, 0.6, 0.8, 1.0, 1.2)  # on the side found
+MANY_ALONG = 0.15               # padding at each end
+MANY_ACROSS = (-0.1, 0.05)      # paddings above and below
+MANY_STRETCHES = (0.7, 1, 1.5, 2)
 # Which text boxes are read
 SLACK = 0.02        # the outline is widened by this, x its long side
 INSIDE = 0.6        # share of a box that must lie on the aircraft
@@ -160,6 +174,23 @@ def widen(mask):
     return cv2.dilate(padded, np.ones((size, size), np.uint8))[size:-size, size:-size] > 0
 
 
+def stretched(line, stretch):
+    """The line image made wider by this factor."""
+    if stretch == 1:
+        return line
+    height, width = line.shape[:2]
+    return cv2.resize(line, (round(width * stretch), height), interpolation=cv2.INTER_CUBIC)
+
+
+def slanted(line, slant):
+    """The line image sheared: a positive slant sets upright letters that lean right."""
+    height, width = line.shape[:2]
+    pad = int(round(abs(slant) * height))
+    shear = np.float32([[1, slant, pad if slant < 0 else 0], [0, 1, 0]])
+    return cv2.warpAffine(line, shear, (width + pad, height), flags=cv2.INTER_CUBIC,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+
 def decode(probabilities, characters):
     """(text, mean score, lowest character's score, words) from the recogniser's output for
     one line (CTC). The words are (word, its lowest character's score)."""
@@ -227,6 +258,10 @@ def _session(path):
 
 
 class Reader:
+    # None, or a function(readings, more) that gives the registration of a weak line or None:
+    # `readings` are the (text, score) so far, more() reads the line many times for more.
+    settle = None
+
     def __init__(self, detector=DETECTOR, recogniser=RECOGNISER, characters=CHARACTERS):
         self.characters = load_characters(characters)
         self.detector = _session(detector)
@@ -258,8 +293,9 @@ class Reader:
         tensor[0, :, :, :w] = ((resized.astype(np.float32) / 255 - 0.5) / 0.5).transpose(2, 0, 1)
         return decode(self._run(self.recogniser, tensor)[0], self.characters)
 
-    def _line(self, bgr, box, variant):
-        """The box's lettering, straightened, padded and stretched as the variant says."""
+    def _line(self, bgr, box, variant, slant=0):
+        """The box's lettering, straightened, padded and stretched as the variant says, and
+        slanted by `slant` times the stretch."""
         px, py, stretch = variant
         width, height = sides(box)
         along = (box[1] - box[0]) / width * (px * height)
@@ -270,10 +306,13 @@ class Reader:
         line = cv2.warpPerspective(
             bgr, cv2.getPerspectiveTransform(quad.astype(np.float32), target), size,
             flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-        if stretch != 1:
-            line = cv2.resize(line, (round(size[0] * stretch), size[1]),
-                              interpolation=cv2.INTER_CUBIC)
-        return line
+        line = stretched(line, stretch)
+        return slanted(line, slant * stretch) if slant else line
+
+    def _image(self, bgr, box, variant, upside_down, slant=0):
+        """_line(), turned if the lettering is upside down."""
+        line = self._line(bgr, box, variant, slant)
+        return cv2.rotate(line, cv2.ROTATE_180) if upside_down else line
 
     def _read_box(self, bgr, box):
         """[(text, score, number of variants agreeing, or None if only one was needed)]: the
@@ -287,17 +326,77 @@ class Reader:
                 first, upside_down = flipped, True
 
         def read(variant):
-            line = self._line(bgr, box, variant)
-            return self.recognise(cv2.rotate(line, cv2.ROTATE_180) if upside_down else line)
+            return self.recognise(self._image(bgr, box, variant, upside_down))
 
         readings = [first, read(VARIANTS[STRETCHED])]
         if all(len(normalise(text)) < VOTE_LENGTH for text, *_ in readings):
             return [(first[0], first[2], None)]
         readings += [read(v) for i, v in enumerate(VARIANTS) if i not in (0, STRETCHED)]
         line = vote([(text, lowest) for text, _, lowest, _ in readings])
+        if line[2] < AGREE or line[1] < LOOKALIKE_SCORE:
+            better = self._read_weak(bgr, box, upside_down, line, readings)
+            if better:
+                return [better]
         if line[2] >= AGREE:
             return [line]
         return [line] + word_votes([words for *_, words in readings])
+
+    def _read_weak(self, bgr, box, upside_down, line, readings):
+        """A better reading of a weak line: slanted, or settled by many readings; else None.
+        `line` is the vote on its upright `readings`."""
+        width, height = sides(box)
+        text, score, agreeing = line
+        if not (SHAPE[0] < width / height < SHAPE[1]
+                and len(set(fold(normalise(text)))) >= KINDS):
+            return None
+
+        base = self._image(bgr, box, VARIANTS[1], upside_down)
+        tried = [self.recognise(slanted(base, slant)) for slant in SLANTS]
+        slant, _ = max(zip(SLANTS, tried), key=lambda pair: pair[1][1])  # by mean score
+        again = [self.recognise(self._image(bgr, box, v, upside_down, slant)) for v in VARIANTS]
+        leaned = vote([(t, lowest) for t, _, lowest, _ in again])
+        contradicts = agreeing >= AGREE and fold(normalise(text)) != fold(normalise(leaned[0]))
+        if (leaned[2] >= AGREE and leaned[1] >= LOOKALIKE_SCORE
+                and (leaned[2], leaned[1]) > (agreeing, score) and not contradicts):
+            return leaned
+
+        if not self.settle or height < MANY_HEIGHT:
+            return None
+        seen = [(t, lowest) for t, _, lowest, _ in readings + tried + again]
+        registration = self.settle(seen, lambda: self._read_many(bgr, box, upside_down))
+        return (registration, LOOKALIKE_SCORE, AGREE) if registration else None
+
+    def _close_up(self, bgr, box):
+        """The box of the same lettering found again in a cut-out around it, which can follow
+        the line's tilt better than a box from a large tile; else the given box."""
+        if sides(box)[0] > CLOSE_UP:
+            return box
+        height, width = bgr.shape[:2]
+        left, top = (int(round(float(v) - CLOSE_UP / 2)) for v in box.mean(axis=0))
+        x0, y0 = max(0, left), max(0, top)
+        part = bgr[y0:min(height, top + CLOSE_UP), x0:min(width, left + CLOSE_UP)]
+        found = [other + np.array([x0, y0], np.float32)
+                 for other in self.find(np.ascontiguousarray(part))]
+        same = [other for other in found if _same_text(box, other)]
+        return max(same, key=lambda other: sides(other)[0], default=box)
+
+    def _read_many(self, bgr, box, upside_down):
+        """[(text, lowest score)] of the line at many slants, paddings and stretches."""
+        box = self._close_up(bgr, box)
+
+        def best(side):
+            return max(self.recognise(self._image(bgr, box, LEAN_VARIANT, upside_down,
+                                                  side * slant))[1] for slant in LEAN_SLANTS)
+
+        side = max((1, -1), key=best)
+        readings = []
+        for slant in MANY_SLANTS:
+            for across in MANY_ACROSS:
+                line = self._image(bgr, box, (MANY_ALONG, across, 1), upside_down, side * slant)
+                for stretch in MANY_STRETCHES:  # after the slant, which it leaves as it is
+                    text, _, lowest, _ = self.recognise(stretched(line, stretch))
+                    readings.append((text, lowest))
+        return readings
 
     def read(self, image, mask, region):
         """[(text, score, agreeing)] of the lettering on the aircraft. `mask` is its outline,

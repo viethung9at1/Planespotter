@@ -250,6 +250,8 @@ flowchart TB
 - Every aircraft is read, the main one first; further ones under 400 px long are skipped, and so are further ones without an outline.
 - Only text that lies on an aircraft's outline is read, so signs and vehicles are not.
 - Each line of lettering is read several times in slightly different ways, and 6 of 7 readings must agree. If they disagree on a whole line, a word with a dash on which they do agree still counts.
+- Lettering seen at an angle leans. A weak line that could be a registration is read again with the lean undone.
+- If it is still weak, and could be a registration with a dash, it is found again in a close-up and read 48 more times at stronger slants. A database registration is accepted if it is read at least 10 times with a best score of 0.70, five times as often as any other, its text is the most common one, and no other registration looks the same (D counts as 0 too).
 
 **Matching** (`registry.py`). A wrong folder is worse than a photo to review, so only a registration found in the database or online is accepted:
 
@@ -261,6 +263,8 @@ flowchart TB
 
 A weak reading also counts if at least 3 variants agree on it and the end of the registration is read clearly elsewhere on the aircraft. Several registrations on one aircraft count only if every one is sure.
 
+A registration that is neither in the database nor found online is still noted, if it is the only one, has a dash, scores 0.90, and at least 20 database registrations have the same part before the dash and the same form after it (VN- then A and three digits, say). The photo stays in review, without a type.
+
 **Online search** (`online.py`, if ticked). Only the registration is sent. Requests are at most one a second, stop for the batch after 3 failures or a rate limit, and answers are cached in `engine/models/online.sqlite` ("unknown" for 30 days).
 
 **Filing** (`SortByType.lua`):
@@ -268,7 +272,7 @@ A weak reading also counts if at least 3 variants agree on it and the end of the
 | Written | Contents |
 |---|---|
 | Collections in "Planespotter - Aircraft types" | A set per type with a collection per registration, "No aircraft", a review collection per run, and "Registration from similar photos" |
-| Keywords (if ticked) | Under "Aircraft registration" and "Aircraft type" |
+| Keywords (if ticked) | Under "Aircraft registration" and "Aircraft type". A registration that is not in the database gets its registration keyword only |
 | Plugin fields on the photo | `sortNote` ("Sort note" in the Metadata panel: what is left to check, else empty), and hidden: `sortResult` (review or none), `mainRegistration` (on the largest aircraft), `mainUnread` (something is left to check) |
 
 A later run moves a photo to its new collections and replaces its sort note; only a partly read photo whose keywords you have not changed keeps the note, as it keeps its place in review. A keyword that you typed is never removed while something on the photo is unresolved.

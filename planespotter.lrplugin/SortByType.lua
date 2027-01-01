@@ -182,6 +182,8 @@ local function createKeywords(catalog, photos, results, state)
             for _, aircraft in ipairs(result.aircraft) do
                 need(aircraft)
             end
+        elseif result.unlisted and not state.registrations[result.unlisted] then
+            registrations[result.unlisted] = true -- its type is not known
         end
     end
     if next(registrations) or next(types) then
@@ -295,7 +297,10 @@ end
 -- The Sort note: what is left to check on the photo; nil if nothing.
 local function sortNote(result)
     if result.status == "none" then return "Not sorted: no aircraft found" end
-    if result.status == "review" then return "Not sorted: " .. result.reason end
+    if result.status == "review" then
+        local unlisted = result.unlisted and " (" .. result.unlisted .. ")" or ""
+        return "Not sorted: " .. result.reason .. unlisted
+    end
     if result.mainUnread then
         return "Sorted, check: largest aircraft not read (" .. result.reason .. ")"
     end
@@ -365,6 +370,8 @@ local function file(catalog, photos, results, state)
             local result = results[photo.localIdentifier]
             if state.keywords and result.status == "found" then
                 setKeywords(photo, result, state)
+            elseif state.keywords and result.unlisted then -- nothing is removed
+                photo:addKeyword(state.registrations[result.unlisted])
             end
             remember(photo, result)
         end

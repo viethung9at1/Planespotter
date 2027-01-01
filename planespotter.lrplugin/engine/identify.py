@@ -9,6 +9,8 @@ RESULT columns: id, status (found|review|none; none = no aircraft), registration
 A photo with several registrations read has one "found" row for each. Its reason is empty,
 or says why something is still to be checked: why the main (largest) aircraft was not read,
 on every row, or why one of several registrations on it got no type.
+A "review" row can have a registration without a type: one read surely that is not in the
+database (reason "registration not in the database"), or one with several types.
 Both are UTF-8, tab separated.
 
 The matching thresholds are at the top of registry.py, those for reading in ocr.py.
@@ -17,6 +19,7 @@ import os
 import sys
 import time
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -35,12 +38,13 @@ SMALLEST_OTHER = 400  # px, long side; lettering on smaller further aircraft is 
 class Models:
     """The aircraft and text models, loaded only when a photo has to be read."""
 
-    def __init__(self, gpu):
+    def __init__(self, gpu, settle=None):
         self.detector = Detector(gpu=gpu)
         print(f"Detector running on {self.detector.device}", flush=True)
         self.outliner = Outliner(gpu=gpu)
         print(f"Outline model running on {self.outliner.device}", flush=True)
         self.reader = Reader()
+        self.reader.settle = settle  # for lines that stay weak, see Reader
 
     def read(self, path):
         """The [(text, score)] on each aircraft, the main (largest) one first; None if
@@ -144,7 +148,9 @@ def main(argv):
         rows = [line.rstrip("\r\n").split("\t") for line in job if line.strip()]
     rows = [(row + [""] * 4)[:4] for row in rows]
     database = registry.Registry()
-    models = Models("--cpu" not in argv) if any(row[1] for row in rows) else None
+    models = None
+    if any(row[1] for row in rows):
+        models = Models("--cpu" not in argv, partial(registry.settle, database))
     online = Online() if any(row[3] == "1" for row in rows) else None
     lines = []
     for photo_id, path, registration, search in rows:

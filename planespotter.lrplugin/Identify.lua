@@ -5,6 +5,7 @@ local Common = require "Common"
 
 local SIZE = 6000 -- registrations are small, so read them at a large size
 local KEYWORD_UNKNOWN = "type of the keyword's registration not found" -- as in registry.py
+local NOT_LISTED = "registration not in the database" -- as in registry.py
 
 local Identify = {}
 
@@ -219,7 +220,13 @@ local function fromRows(rows)
     assert(status == "found" or (status == "review" or status == "none") and #rows == 1,
         "unreadable identification result")
     local result = { status = status, aircraft = {}, reason = first[6] or "" }
-    if status ~= "found" then return result end
+    if status ~= "found" then
+        local registration = first[3] or ""
+        if status == "review" and result.reason == NOT_LISTED and registration ~= "" then
+            result.unlisted = registration
+        end
+        return result
+    end
 
     local mains = {}
     for _, fields in ipairs(rows) do
@@ -238,10 +245,11 @@ end
 
 -- Returns a result for each photo, by photo.localIdentifier:
 -- { status = "found" | "review" | "none", aircraft = { {registration, type, name}, ... },
---   main, reason, keyword, mainUnread }
+--   main, reason, keyword, mainUnread, unlisted }
 -- `main` is the registration of the largest aircraft, nil if not known. With status
 -- "found", a reason means that something is still to be checked. `keyword` marks
--- registrations taken from your keywords.
+-- registrations taken from your keywords. With status "review", `unlisted` is a registration
+-- that was read surely but is not in the database.
 -- Returns nil on Cancel. `folder` must be empty.
 function Identify.identify(photos, folder, progress, online)
     local keyworded, toRead = {}, {}

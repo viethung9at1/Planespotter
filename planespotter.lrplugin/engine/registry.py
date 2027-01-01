@@ -6,7 +6,8 @@ Builds the database that identify.py reads, from tar1090-db's aircraft.csv.gz (n
 ";" separated: hex, registration, type, flags, description, ...).
 
 A wrong registration is much worse than none, so match() accepts only what is in the
-database or found online, and leaves everything doubtful to review.
+database or found online, and leaves everything doubtful to review. A registration that is
+read surely but is in neither is given with the review, without a type.
 """
 import gzip
 import os
@@ -15,6 +16,7 @@ import sqlite3
 import sys
 from collections import Counter
 from dataclasses import dataclass
+from itertools import product
 
 DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "aircraft.sqlite")
 MINIMUM_ROWS = 400_000  # fewer usable rows means a broken or cut-off download
@@ -31,6 +33,12 @@ WEAK_AGREE = 3          # variants that must agree on the weak reading
 END_SCORE = 0.90        # to believe the ending
 END_LENGTH = 3          # characters; a shorter ending says too little
 MODEL_NUMBERS = {"800", "900", "1000"}  # painted endings that are models, besides MODEL_NAME
+# A line that stays weak is read many times (see ocr.py); these readings have to agree.
+CONSENSUS_COUNT = 10    # of them must be exactly the registration
+CONSENSUS_SCORE = 0.70  # the best of those must score this
+CONSENSUS_LEAD = 5      # times as often as any other database registration
+# A registration that is not in the database is given only if its form is a usual one.
+FORM_COUNT = 20         # database registrations that must share the form
 
 # The review reasons. The summary in Lightroom counts them; HOW-TO-USE.md explains them.
 NOT_FOUND = "no registration found"
@@ -127,6 +135,7 @@ class Registry:
         if not os.path.exists(path):
             raise FileNotFoundError(f"{path} is missing; run setup.ps1")
         self.database = sqlite3.connect(path)
+        self.forms = {}  # pattern: whether it is a usual form
 
     def close(self):
         self.database.close()
@@ -145,6 +154,28 @@ class Registry:
     def alike(self, norm):
         """Registrations that differ from `norm` only in look-alike characters."""
         return {r: t for r, t in self._rows("fold", fold(norm)).items() if normalise(r) != norm}
+
+    def blurred(self, text):
+        """Registrations with a dash that are `text`, a result of blur()."""
+        folds = ["".join(p) for p in product(*(("0", "D") if c == "0" else c for c in text))]
+        marks = ", ".join("?" * len(folds))
+        query = f"SELECT registration FROM aircraft WHERE fold IN ({marks})"
+        return {r for r, in self.database.execute(query, folds) if "-" in r}
+
+    def usual_form(self, registration):
+        """Whether FORM_COUNT registrations have the form of this one, which has a dash: the
+        same text before the dash, then digits where it has digits, and its letters, or any
+        letters if no digit follows the dash."""
+        prefix, rest = registration.split("-", 1)
+        keep = re.search(r"\d", rest)
+        pattern = f"{prefix}-" + "".join("[0-9]" if c.isdigit() else c if keep else "[A-Z]"
+                                         for c in rest)
+        if pattern not in self.forms:  # the fixed start lets the index find them
+            query = ("SELECT COUNT(*) FROM (SELECT DISTINCT registration FROM aircraft "
+                     "WHERE registration GLOB ? LIMIT ?)")
+            count, = self.database.execute(query, (pattern, FORM_COUNT)).fetchone()
+            self.forms[pattern] = count >= FORM_COUNT
+        return self.forms[pattern]
 
     def is_type(self, code):
         return bool(self.database.execute("SELECT 1 FROM types WHERE type = ?",
@@ -217,6 +248,48 @@ def rivals(c, registrations):
             if (c.dash is None or dash_at(r) == c.dash) and not normalise(r).isdigit()}
 
 
+def blur(text):
+    """fold(), with D counted as 0 too: B-12DD and B-1200."""
+    return fold(normalise(text)).replace("D", "0")
+
+
+def dashed(registry, text, score):
+    """The Candidate for a text that could be a registration with a dash, else None."""
+    c = candidate(registry, text, score)
+    return c if c and c.dash is not None else None
+
+
+def consensus(registry, readings):
+    """The database registration that many (text, score) readings of one line agree on,
+    else None."""
+    counts, best = Counter(), {}
+    for text, score in readings:
+        c = dashed(registry, text, score)
+        for registration in allowed(c, registry.exact(c.norm)) if c else ():
+            counts[registration] += 1
+            best[registration] = max(score, best.get(registration, 0.0))
+    if not counts:
+        return None
+    (leader, count), *others = counts.most_common(2)
+    runner_up = others[0][1] if others else 0
+    if (count < CONSENSUS_COUNT or best[leader] < CONSENSUS_SCORE
+            or runner_up * CONSENSUS_LEAD > count):
+        return None
+    texts = Counter(blur(text) for text, _ in readings)  # also those of no registration
+    text = blur(leader)
+    if texts[text] < max(texts.values()) or registry.blurred(text) - {leader}:
+        return None
+    return leader
+
+
+def settle(registry, seen, more):
+    """consensus() of the readings that more() makes. That takes a while, so only if one
+    of the (text, score) readings `seen` could be a registration with a dash."""
+    if any(dashed(registry, text, score) for text, score in seen):
+        return consensus(registry, more())
+    return None
+
+
 def searchable(c):
     if c.norm.isdigit():
         return False
@@ -232,7 +305,8 @@ class _Search:
         self.registry, self.online = registry, online
         self.hits = {}  # registration: [sure, best score, types]
         self.names = {}  # type: name given by the online search
-        self.unlisted = self.unclear = False
+        self.unlisted = []  # Candidates read well that name no known registration
+        self.unclear = False
 
     def add(self, registration, types, score, sure):
         hit = self.hits.setdefault(registration, [False, 0.0, set()])
@@ -266,7 +340,7 @@ class _Search:
         if alike:
             self.unclear = True
         elif c.score >= MIN_SCORE and searchable(c):  # read well, so it is another aircraft
-            self.unlisted = True
+            self.unlisted.append(c)
         return False
 
 
@@ -298,6 +372,16 @@ def confirmed(registry, readings, registration):
     ends = [i for i, (text, score, *_) in enumerate(readings)
             if score >= END_SCORE and _ends(text, registration)]
     return any(i != j for i in weak for j in ends)
+
+
+def _tag(registry, unlisted):
+    """The one registration among the unlisted Candidates that is read surely and has a
+    usual form; "" if there is none, or there are several."""
+    sure = {}  # norm: Candidate with the best score
+    for c in sorted(unlisted, key=lambda c: c.score):
+        if c.dash is not None and c.score >= ONLINE_SCORE and registry.usual_form(c.text):
+            sure[c.norm] = c
+    return next(iter(sure.values())).text if len(sure) == 1 else ""
 
 
 def type_of(registry, registration, types, online, names=None):
@@ -342,7 +426,9 @@ def _decide(registry, readings, search, found, online):
     if not found:
         if search.hits or search.unclear:
             return Match("review", reason=UNCLEAR)
-        return Match("review", reason=NOT_LISTED if search.unlisted else NOT_FOUND)
+        if search.unlisted:
+            return Match("review", _tag(registry, search.unlisted), reason=NOT_LISTED)
+        return Match("review", reason=NOT_FOUND)
     (registration, (sure, _, types)), = found.items()
     if not sure:
         return Match("review", reason=UNCLEAR)

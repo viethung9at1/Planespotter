@@ -5,7 +5,9 @@ from PIL import Image
 
 import identify
 import registry
-from test_registry import FakeOnline, make_database
+from test_registry import AIRBUSES, FakeOnline, make_database
+
+REAL_REGISTRY = registry.Registry  # the fixture below puts a small database in its place
 
 
 class FakeDetector:
@@ -189,3 +191,22 @@ def test_two_registrations_on_the_main_aircraft(tmp_path, monkeypatch):
 def test_a_registration_without_a_type_beside_one_with(tmp_path, monkeypatch):
     rows = read_two(tmp_path, monkeypatch, ["VN-A888", "D-CONF"], {}, ())
     assert rows == [["found", *A888, registry.SEVERAL_TYPES, "1"]]
+
+
+def test_an_unlisted_registration_is_in_the_review_row(tmp_path, monkeypatch):
+    (tmp_path / "fleet").mkdir()
+    database = str(make_database(tmp_path / "fleet", AIRBUSES))
+    monkeypatch.setattr(identify.registry, "Registry", lambda: REAL_REGISTRY(database))
+    monkeypatch.setattr(FakeReader, "readings", [("VN-A295", 0.99)])
+    row = run(tmp_path, (1, photo(tmp_path, "a.jpg"), "", 0))[0]
+    assert row == ["1", "review", "VN-A295", "", "", registry.NOT_LISTED, "0"]
+
+
+def test_the_reader_can_settle_a_weak_line(tmp_path, monkeypatch):
+    def read(self, image, mask, region):
+        text = self.settle([("VN-A888", 0.5)], lambda: [("VN-A888", 0.8)] * 48)
+        return [(text, 0.9, 6)]
+
+    monkeypatch.setattr(FakeReader, "read", read)
+    row = run(tmp_path, (1, photo(tmp_path, "a.jpg"), "", 0))[0]
+    assert row == ["1", "found", "VN-A888", "A359", "Airbus A350-900", "", "1"]

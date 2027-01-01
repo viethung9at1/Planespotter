@@ -268,3 +268,193 @@ def test_no_word_reading(texts):
 
 def test_no_word_reading_if_the_line_agrees():
     assert len(read_variants(["VN-A888 CARGO"] * 7)) == 1
+
+
+LEAN = 0.4  # of the stroke drawn below: its shift to the right per px upwards
+OTHERS = ("W-A644", "VN-A8", "N-AB44", "W-A64", "VN-4A", "NA-88", "V-A88")
+
+
+def lean_of(line):
+    """How far the dark stroke in a line image still leans."""
+    dark = line.max(axis=2) < 60
+    rows = np.nonzero(dark.any(axis=1))[0]
+    return float(np.polyfit(rows, [np.nonzero(dark[y])[0].mean() for y in rows], 1)[0])
+
+
+def read_leaning(upright=("VN-A888", 0.99, 0.95), leaning=("VN-A888",), box_=None,
+                 settle=None, flipped=False):
+    """What a reader makes of a line with a leaning stroke. `upright` is what it reads when
+    the lean is undone, `leaning` the texts it reads in turn otherwise. Also the number of
+    times it read."""
+    pixels = np.full((600, 800, 3), 128, np.uint8)
+    for y in range(300, 340):
+        x = round(300 + LEAN * (320 - y))
+        pixels[y, x - 3:x + 3] = 0
+    pixels[326:338, 204:230] = (255, 255, 0)  # bottom left when upright
+    if flipped:
+        pixels = np.ascontiguousarray(pixels[::-1, ::-1])
+    found = box(400, 260, 600, 300) if flipped else box(200, 300, 400, 340)
+    if box_ is not None:
+        found = box_
+    calls = []
+
+    def recognise(line):
+        calls.append(line.shape)
+        yellow = (line[:, :, 1] > 200) & (line[:, :, 0] < 60)
+        turned = yellow[:line.shape[0] // 2].sum() > yellow[line.shape[0] // 2:].sum()
+        slope = lean_of(line)
+        if abs(slope) < 0.08 and not turned:
+            return answer(*upright)
+        text = leaning[len(calls) % len(leaning)]
+        return answer(text, (0.5 if turned else 0.9) - abs(slope) / 2, 0.4)
+
+    model = fake_reader(recognise)
+    model.find = lambda bgr: [found]
+    model.settle = settle
+    image = Image.fromarray(pixels)
+    readings = model.read(image, np.ones((60, 80), bool), (0, 0, 800, 600))
+    return readings, len(calls)
+
+
+def test_slanted_sets_leaning_letters_upright():
+    line = np.full((40, 100, 3), 128, np.uint8)
+    for y in range(40):
+        x = round(50 + LEAN * (20 - y))
+        line[y, x - 3:x + 3] = 0
+    assert lean_of(line) == pytest.approx(-LEAN, abs=0.03)
+    upright = ocr.slanted(line, LEAN)
+    assert upright.shape == (40, 116, 3) and lean_of(upright) == pytest.approx(0, abs=0.03)
+    assert lean_of(ocr.slanted(line, -LEAN)) == pytest.approx(-2 * LEAN, abs=0.03)
+
+
+@pytest.mark.parametrize("leaning", [("VN-A888",), OTHERS], ids=["agreed", "disagreeing"])
+@pytest.mark.parametrize("flipped", [False, True])
+def test_a_slanted_line_is_read_again(leaning, flipped):
+    readings, count = read_leaning(leaning=leaning, flipped=flipped)
+    assert readings == [("VN-A888", 0.95, 7)]
+    # upright and perhaps upside down, each slant, then all variants at the best one
+    assert count == len(ocr.VARIANTS) * 2 + len(ocr.SLANTS) + 1
+
+
+@pytest.mark.parametrize("upright,leaning", [
+    (("VN-A888", 0.99, 0.89), ("VN-A888",)),  # still below the look-alike score
+    (("VN-A888", 0.99, 0.95), ("W-A644",)),   # against what the upright variants agree on
+])
+def test_a_slanted_reading_is_not_taken(upright, leaning):
+    readings, _ = read_leaning(upright, leaning)
+    assert readings == [(leaning[0], 0.4, 7)]
+
+
+@pytest.mark.parametrize("text,lowest,box_", [
+    ("VN-A888", 0.95, None),                   # sure
+    ("0000000", 0.4, None),                    # a row of windows
+    ("VN-A888", 0.4, box(200, 300, 500, 340)),  # a long line
+    ("VN-A888", 0.4, box(280, 280, 320, 340)),  # too narrow
+], ids=["sure", "windows", "long", "narrow"])
+def test_not_read_again(text, lowest, box_):
+    def settle(seen, more):
+        raise AssertionError("not for this line")
+
+    model = fake_reader(lambda line: answer(text, 0.99, lowest))
+    calls = []
+    plain = model.recognise
+    model.recognise = lambda line: calls.append(line) or plain(line)
+    model.find = lambda bgr: [box(200, 300, 400, 340) if box_ is None else box_]
+    model.settle = settle
+    image = Image.new("RGB", (800, 600))
+    assert model.read(image, np.ones((60, 80), bool), (0, 0, 800, 600)) == [(text, lowest, 7)]
+    assert len(calls) == len(ocr.VARIANTS)
+
+
+@pytest.mark.parametrize("registration", ["9M-AJD", None])
+def test_a_weak_line_is_read_many_times(registration):
+    asked = []
+
+    def settle(seen, more):
+        asked.append((seen, more()))
+        return registration
+
+    readings, count = read_leaning(("Q4-AO", 0.5, 0.3), OTHERS, settle=settle)
+    (seen, many), = asked
+    assert len(many) == 48 and all(len(r) == 2 for r in seen + many)
+    assert len(seen) == len(ocr.VARIANTS) * 2 + len(ocr.SLANTS)
+    assert count == len(seen) + len(many) + 5  # and upside down, and 4 to find the side
+    if registration:
+        assert readings == [(registration, registry.LOOKALIKE_SCORE, ocr.AGREE)]
+    else:
+        assert readings == read_leaning(("Q4-AO", 0.5, 0.3), OTHERS)[0]
+
+
+def test_a_small_box_is_not_read_many_times():
+    def settle(seen, more):
+        raise AssertionError("too small")
+
+    model = fake_reader(lambda line: answer("VN-A888", 0.5, 0.4))
+    model.find = lambda bgr: [box(200, 300, 260, 315)]  # 15 px high
+    model.settle = settle
+    image = Image.new("RGB", (800, 600))
+    assert model.read(image, np.ones((60, 80), bool), (0, 0, 800, 600)) == [("VN-A888", 0.4, 7)]
+
+
+def picture(*patches):
+    """An 800x600 BGR picture with red patches, which found_by_colour() finds."""
+    bgr = np.full((600, 800, 3), 128, np.uint8)
+    for left, top, right, bottom in patches:
+        bgr[top:bottom, left:right] = (0, 0, 255)
+    return bgr
+
+
+def boxes_read(model, bgr, given):
+    """The boxes of the line images that the many readings are made from."""
+    used = []
+
+    def image(bgr, box_, *_):
+        used.append(box_)
+        return np.zeros((40, 200, 3), np.uint8)
+
+    model._image = image
+    assert len(model._read_many(bgr, given, False)) == 48
+    return used
+
+
+def test_the_box_found_close_up_is_read_many_times():
+    model = fake_reader(lambda line: answer("VN-A888", 0.9, 0.8))
+    used = boxes_read(model, picture((210, 300, 400, 340)), box(200, 290, 420, 350))
+    assert model.looked == [(ocr.CLOSE_UP, ocr.CLOSE_UP)]
+    assert len(used) == 4 + 12  # the lean check, then each slant and padding
+    assert all(b == pytest.approx(box(210, 300, 400, 340)) for b in used)
+
+
+@pytest.mark.parametrize("patches", [[], [(210, 200, 400, 240)]], ids=["none", "another line"])
+def test_the_given_box_is_read_without_one_close_up(patches):
+    model = fake_reader(lambda line: answer("VN-A888", 0.9, 0.8))
+    given = box(200, 290, 420, 350)
+    assert all(b is given for b in boxes_read(model, picture(*patches), given))
+
+
+def test_the_widest_box_of_the_same_lettering_is_taken():
+    model = fake_reader(None)
+    model.find = lambda bgr: [box(150, 220, 250, 260), box(140, 220, 330, 260),
+                              box(140, 100, 460, 140)]  # the last is another line
+    found = model._close_up(picture(), box(200, 290, 420, 350))
+    assert found == pytest.approx(box(210, 300, 400, 340))  # the cut-out starts at (70, 80)
+
+
+@pytest.mark.parametrize("patch,cut", [
+    ((5, 10, 105, 40), (265, 295)),        # (height, width) of the clipped cut-out
+    ((5, 500, 105, 530), (325, 295)),
+    ((690, 560, 790, 590), (265, 300)),
+], ids=["top left", "left", "bottom right"])
+def test_a_box_near_the_edge_is_found_close_up(patch, cut):
+    model = fake_reader(None)
+    left, top, right, bottom = patch
+    found = model._close_up(picture(patch), box(left - 2, top - 5, right + 2, bottom + 5))
+    assert model.looked == [cut]
+    assert found == pytest.approx(box(*patch))
+
+
+def test_a_box_wider_than_the_close_up_is_kept():
+    model = fake_reader(None)
+    given = box(100, 300, 100 + ocr.CLOSE_UP + 1, 400)
+    assert model._close_up(picture((110, 310, 500, 390)), given) is given
+    assert model.looked == []

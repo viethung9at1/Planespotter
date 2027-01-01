@@ -289,3 +289,108 @@ def make_database_minimum(folder):
 def test_a_missing_database_says_so(tmp_path):
     with pytest.raises(FileNotFoundError, match="setup.ps1"):
         registry.Registry(str(tmp_path / "none.sqlite"))
+
+
+# 20 registrations of one form, which makes it a usual one
+AIRBUSES = "".join(f"1000{i:02d};VN-A{600 + i};A321;00;AIRBUS A-321;;;\n" for i in range(20))
+
+
+@pytest.fixture(scope="module")
+def fleet(tmp_path_factory):
+    rows = (ROWS + AIRBUSES + "200001;B-12DD;A321;00;AIRBUS A-321;;;\n"
+            "200002;B-1200;A320;00;AIRBUS A-320;;;\n")
+    opened = registry.Registry(str(make_database(tmp_path_factory.mktemp("fleet"), rows)))
+    yield opened
+    opened.close()
+
+
+def consensus(database, *groups):
+    """registry.consensus() of (text, score, number of readings) groups."""
+    readings = [(text, score) for text, score, number in groups for _ in range(number)]
+    return registry.consensus(database, readings)
+
+
+def test_consensus(fleet):
+    assert consensus(fleet, ("VN-A888", 0.7, 1), ("VN.A888", 0.2, 9),
+                     ("Q4-AO", 0.9, 9)) == "VN-A888"
+    assert consensus(fleet, ("VN-A888", 0.8, 10), ("B-16740", 0.9, 2)) == "VN-A888"
+    assert consensus(fleet, ("VN-A888", 0.8, 10), ("VN-A889", 0.9, 10)) == "VN-A888"  # a tie
+
+
+@pytest.mark.parametrize("groups", [
+    [("VN-A888", 0.99, 9)],                                # too few
+    [("VNA888", 0.99, 20)],                                # no dash was read
+    [("VN-A888", 0.69, 20)],                               # never read well
+    [("VN-A888", 0.9, 10), ("B-16740", 0.9, 3)],           # another registration
+    [("B-12DD", 0.9, 20)],                                 # looks like B-1200
+    [("B-1200", 0.9, 20)],                                 # looks like B-12DD
+    [("VN-A888", 0.9, 10), ("VN-A889", 0.9, 11)],          # a more common text, not listed
+    [("VN-A999", 0.9, 20)],                                # not listed
+    [],
+], ids=["few", "dash", "score", "second", "D", "0", "common", "unlisted", "nothing"])
+def test_no_consensus(fleet, groups):
+    assert consensus(fleet, *groups) is None
+
+
+def test_many_readings_are_made_only_for_a_possible_registration(fleet):
+    many = [("VN-A888", 0.8)] * 48
+    assert registry.settle(fleet, [("HELLO", 0.9), ("VN-A88", 0.3)], lambda: many) == "VN-A888"
+
+    def never():
+        raise AssertionError("not asked")
+
+    assert registry.settle(fleet, [("HELLO", 0.9), ("VNA888", 0.9), ("8.5", 0.9)], never) is None
+
+
+def unlisted(database, *readings):
+    result = match(database, *readings)
+    assert (result.status, result.type, result.name) == ("review", "", "")
+    assert result.reason == registry.NOT_LISTED
+    return result.registration
+
+
+def test_an_unlisted_registration_is_given_without_a_type(fleet):
+    assert unlisted(fleet, "VN-A295") == "VN-A295"
+    assert unlisted(fleet, ("VN-A295", 0.90), "VN A295", "vn-a295") == "VN-A295"
+    assert unlisted(fleet, "VN-A295", ("VN-A971", 0.89)) == "VN-A295"
+    result, = matches(fleet, "VN-A295")
+    assert result.registration == "VN-A295"
+
+
+@pytest.mark.parametrize("readings", [
+    ["VN-A97I"], ["VN-M555"], ["07R-25L"], ["VN-ABC"],  # not a usual form
+    [("VN-A295", 0.89)],                                 # not read surely
+    ["VN-A295", "VN-A971"],                              # two of them
+    ["N301DN"],
+])
+def test_an_unlisted_registration_is_not_given(fleet, readings):
+    assert unlisted(fleet, *readings) == ""
+
+
+def test_a_form_needs_twenty_registrations(tmp_path):
+    rows = "".join(AIRBUSES.splitlines(True)[:19])
+    opened = registry.Registry(str(make_database(tmp_path, rows)))
+    assert unlisted(opened, "VN-A295") == ""
+    opened.close()
+
+
+def test_any_letters_if_no_digit_follows_the_dash(tmp_path):
+    rows = "".join(f"1000{i:02d};D-AB{chr(65 + i)};A321;00;AIRBUS A-321;;;\n" for i in range(20))
+    opened = registry.Registry(str(make_database(tmp_path, rows)))
+    assert unlisted(opened, "D-XYZ") == "D-XYZ"
+    assert unlisted(opened, "D-XYZW") == ""
+    assert unlisted(opened, "M-XYZ") == ""  # the prefix is not usual
+    assert unlisted(opened, "SV-SJA") == ""  # a misread, though AA-AAA is a common shape
+    opened.close()
+
+
+def test_the_prefix_is_kept_as_it_is(tmp_path):
+    rows = "".join(f"1000{i:02d};9M-A{100 + i};A320;00;AIRBUS A-320;;;\n" for i in range(20))
+    opened = registry.Registry(str(make_database(tmp_path, rows)))
+    assert unlisted(opened, "9M-A295") == "9M-A295"
+    assert unlisted(opened, "8M-A295") == ""
+    opened.close()
+
+
+def test_a_listed_registration_wins_over_an_unlisted_one(fleet):
+    assert found(match(fleet, "VN-A295", "VN-A888")) == ("found", "VN-A888", "A359")

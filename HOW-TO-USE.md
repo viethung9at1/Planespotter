@@ -308,7 +308,7 @@ Planespotter - Aircraft types
 
 Each run that has something to review makes its own collection inside "Registration review", named by date and time. When a later run finds everything on a photo, the photo leaves these collections and "No aircraft". "Registration needs review" from earlier versions stays; Sort no longer adds to it, but takes photos out of it in the same way. They are separate from the other commands' review collections, so that sorting never removes a flag set by another command. A type's collection set is found again by its code, so you may rename the part after the code.
 
-**How it reads:** it finds every aircraft and its outline, the largest (main) one first, and reads only the lettering on them. Further aircraft under about 400 px long are skipped, and unread ones in the background are not flagged. A registration counts if it is in the database or found online. A single misread character that looks alike (0/O, 1/I, 8/B, 5/S, 2/Z, 6/G) is corrected if only one registration fits. All-letter registrations need their dash to be visible. A registration with a dash is also found when the other words on its line are misread. A weak reading counts if the end of the registration, for example "888" on the nose gear door, is read clearly too, and no other registration was read. Several registrations on one aircraft count only if every one is sure.
+**How it reads:** it finds every aircraft and its outline, the largest (main) one first, and reads only the lettering on them. Further aircraft under about 400 px long are skipped, and unread ones in the background are not flagged. A registration counts if it is in the database or found online. A single misread character that looks alike (0/O, 1/I, 8/B, 5/S, 2/Z, 6/G) is corrected if only one registration fits. All-letter registrations need their dash to be visible. A registration with a dash is also found when the other words on its line are misread. Lettering that leans, seen at an angle, is read again with the lean undone, and a line with a dash that is still weak is read many more times. A weak reading counts if the end of the registration, for example "888" on the nose gear door, is read clearly too, and no other registration was read. Several registrations on one aircraft count only if every one is sure.
 
 ### Correction
 A photo with a keyword under "Aircraft registration" is not read again; your keywords are trusted, also when there are several. So to correct a photo:
@@ -354,7 +354,7 @@ Photos without a capture time, or without a camera model and serial number, are 
 
 The lower value for photos at most 5 seconds apart comes from one session of about 90 photos, where frames of the same aircraft up to 5 seconds apart were often 80-90% similar. No two different aircraft were within 5 seconds of each other in that session, so that case is not tested. Shorter times do not switch the lower value off for frames that close together; raising the similarity raises it too.
 
-**Retired or very new aircraft** can be missing from both sources, even when the registration was read correctly. Then add two keywords: the registration inside "Aircraft registration" and the ICAO type code, for example `A388`, inside "Aircraft type". The type keyword is only used if the lookup finds no single type, and, with several registrations, only if it is clear which one it belongs to: exactly one has no type and exactly one type keyword is left over. If you change a registration, remove the old type keyword too.
+**Retired or very new aircraft** can be missing from both sources, even when the registration was read correctly. Then add two keywords: the registration inside "Aircraft registration" and the ICAO type code, for example `A388`, inside "Aircraft type". If it was read surely and has a common form, Sort has already added the registration keyword (with keywords ticked), and only the type keyword is still needed. Check the registration first; until the type is known the photo stays in review. The type keyword is only used if the lookup finds no single type, and, with several registrations, only if it is clear which one it belongs to: exactly one has no type and exactly one type keyword is left over. If you change a registration, remove the old type keyword too.
 
 ### Sort note
 Each run writes a read-only "Sort note" field on every photo it looks at, also with keywords unticked. To see it, open the Metadata panel in the Library module. The menu left of the word "Metadata" in the panel's header says `Default`: switch it to `All Plug-in Metadata`.
@@ -362,6 +362,7 @@ Each run writes a read-only "Sort note" field on every photo it looks at, also w
 | Sort note | When |
 |---|---|
 | `Not sorted: no registration found` (or another reason below) | No registration for certain; the photo is in this run's review collection |
+| `Not sorted: registration not in the database (VN-A295)` | The registration was read, but its type is not known. It is also added as a keyword, if keywords are ticked |
 | `Not sorted: no aircraft found` | The photo is in "No aircraft" |
 | `Sorted, check: largest aircraft not read (no registration found)` | Filed under what was read; the reason says why the largest aircraft was not |
 | `Sorted, check: type of the keyword's registration not found` (or another reason below) | Filed, with something else left to check |
@@ -379,7 +380,7 @@ The summary counts these. A photo with "largest aircraft not read" is filed unde
 | several registrations | More than one registration was read on one aircraft, and not every one was sure |
 | largest aircraft not read | Another aircraft was read. Add the keyword of the largest one |
 | several types for the registration | The database lists several types and the online search did not settle it |
-| registration not in the database | Text that looks like a registration was read, but was not found (online search off, unavailable, or unknown there). Often a retired aircraft: add both keywords, see above |
+| registration not in the database | Text that looks like a registration was read, but was not found (online search off, unavailable, or unknown there). Often a retired or very new aircraft. If the Sort note names the registration, it has its keyword: check it and add only the type keyword. Else add both keywords, see above |
 | type of the keyword's registration not found | Your keyword was not found. Check the spelling, tick the online search, or add a type keyword |
 | similar to several registrations | Similar photos taken close in time have different registrations. Check and add the keyword |
 | export failed | Lightroom could not export a copy to read |
