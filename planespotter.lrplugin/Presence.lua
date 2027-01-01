@@ -35,10 +35,12 @@ function Presence.toSet(photo, limits)
     return list
 end
 
-local function analyse(rendered, limits, folder)
+local function analyse(rendered, limits, mode, folder)
     local lines = {}
     for id, item in ipairs(rendered) do
+        -- Not inside the table: unpack there would be cut short by what follows it.
         lines[#lines + 1] = table.concat({ tostring(id), item.path, unpack(limits) }, "\t")
+            .. "\t" .. mode
     end
     local rows = Common.runEngine("presence.py", lines, folder, "The photo analysis")
 
@@ -63,8 +65,9 @@ end
 
 -- Exports, measures and sets one batch, as one Undo step. Adds to `totals` only once
 -- the batch is through, and then returns true. Returns without changes on Cancel.
--- `flag(photo, reason)` is called for each photo to review.
-function Presence.processBatch(catalog, photos, limits, folder, progress, totals, flag)
+-- `flag(photo, reason)` is called for each photo to review. `mode` is "object" or "all",
+-- as presence.py reads it.
+function Presence.processBatch(catalog, photos, limits, mode, folder, progress, totals, flag)
     local wanted, sliders = {}, {}
     for _, photo in ipairs(photos) do
         local list = Presence.toSet(photo, limits)
@@ -82,7 +85,7 @@ function Presence.processBatch(catalog, photos, limits, folder, progress, totals
 
     local rendered, failed = Common.export(wanted, folder, progress, SIZE)
     if progress:isCanceled() then return end
-    local results = #rendered > 0 and analyse(rendered, limits, folder) or {}
+    local results = #rendered > 0 and analyse(rendered, limits, mode, folder) or {}
     if progress:isCanceled() then return end
 
     local changes, unneeded, noAircraft, unreadable = {}, 0, 0, #failed

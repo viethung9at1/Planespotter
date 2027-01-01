@@ -47,7 +47,7 @@ end
 
 -- Shows a message and returns false if setup.ps1 has not been run.
 -- `extra` is a further file in engine/models that the command needs, or a list of them.
--- `noDetector` is for a command that does not look at pictures.
+-- `noDetector` is for a run that does not look for aircraft.
 function Common.checkSetUp(title, extra, noDetector)
     local needed = { python }
     if not noDetector then needed[2] = model end

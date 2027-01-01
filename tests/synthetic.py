@@ -37,12 +37,14 @@ def even(r):
 
 def scene(falloff=lens(50), sliders=(0, 50), crop=FULL, orientation="AB",
           gradient=0.3, slope=0.0, clouds=0, aircraft=False, contrast=1.0,
-          shape=None, sky=None, seed=1):
+          shape=None, sky=None, seed=1, busy=False):
     """An export (height, width, 3) and the aircraft boxes in it.
 
     The darkening and the sliders act on the stored, uncropped frame. The sky is
     drawn in the displayed frame: `gradient` EV from top to bottom and `slope`
-    EV from left to right.
+    EV from left to right. `aircraft` may also be its own stored rectangle, as
+    (x0, y0, x1, y1) fractions. `busy` leaves no sky at all: textured ground, darkened
+    by the lens and the sliders like anything else.
     """
     rng = np.random.default_rng(seed)
     y, x = np.mgrid[0:H, 0:W] + 0.5
@@ -61,9 +63,15 @@ def scene(falloff=lens(50), sliders=(0, 50), crop=FULL, orientation="AB",
         x0, y0, x1, y1 = sky
         inside = (x >= x0 * W) & (x < x1 * W) & (y >= y0 * H) & (y < y1 * H)
         linear = np.where(inside[..., None], linear, ground[..., None])
+    if busy:
+        dark = falloff(radius) + slider(radius, *sliders, **(shape or {}))
+        ground = rng.uniform(0.02, 0.4, (H, W)) * 2 ** dark
+        linear = np.repeat(ground[..., None], 3, axis=2)
     linear = 0.18 * (np.maximum(linear, 1e-6) / 0.18) ** contrast
     if aircraft:
-        linear[int(0.45 * H):int(0.55 * H), int(0.3 * W):int(0.7 * W)] = 0.3
+        left, top, right, bottom = (0.3, 0.45, 0.7, 0.55) if aircraft is True else aircraft
+        body = (slice(int(top * H), int(bottom * H)), slice(int(left * W), int(right * W)))
+        linear[body] = 0.3
     value = np.where(linear <= 0.0031308, 12.92 * linear,
                      1.055 * linear ** (1 / 2.4) - 0.055)
     stored = np.clip(np.rint(value * 255 + rng.normal(0, 1.2, value.shape)), 0, 255)
@@ -72,9 +80,9 @@ def scene(falloff=lens(50), sliders=(0, 50), crop=FULL, orientation="AB",
     boxes = []
     if aircraft:
         marker = np.zeros((H, W), np.uint8)
-        marker[int(0.45 * H):int(0.55 * H), int(0.3 * W):int(0.7 * W)] = 255
+        marker[body] = 255
         ys, xs = np.nonzero(render(marker, orientation, crop) > 127)
-        boxes.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+        boxes.append(tuple(int(v) for v in (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)))
     return export, boxes
 
 

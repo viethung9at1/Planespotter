@@ -3,14 +3,14 @@
 A Lightroom Classic plugin for aircraft photos, with four commands and an export choice:
 
 - **Crop aircraft** finds the aircraft and crops around it, with the fuselage on the horizontal centre line. You choose the ratio (16:9 by default, nine others, or your own), the space left, right, above and below the aircraft, and what to do with several aircraft. It can also straighten tilted photos with Lightroom's Level. Each photo gets a crop note.
-- **Fix dark corners** evens out dark corners in clear sky, using the lens profile and the manual Vignetting sliders.
-- **Apply Auto color** runs Auto tone and Auto white balance on all selected photos, and AI Denoise on raw photos with a strength chosen from the ISO and your edits. It then chooses Texture, Clarity and Dehaze for each photo from how the aircraft looks. You tick which sliders it may set. Denoise needs Lightroom Classic 15.3 or later.
+- **Fix dark corners** evens out dark corners in clear sky, using the lens profile and the manual Vignetting sliders. At each run you choose between aircraft photos and everything else (landscape and so on). With the second, a photo without clear sky is estimated from the whole picture and sent to review.
+- **Apply Auto color** runs Auto tone and Auto white balance on all selected photos, and AI Denoise on raw photos with a strength chosen from the ISO and your edits. It then chooses Texture, Clarity and Dehaze for each photo from how it looks: from the aircraft, or, if you choose "Everything else", from the detailed parts of the whole photo. You tick which sliders it may set. Denoise needs Lightroom Classic 15.3 or later.
 - **Sort by aircraft type** reads the registrations on the aircraft (for example VN-A888), looks up their types (A359), and files the photo in collections by type and registration, with keywords if you like. A photo whose largest aircraft cannot be read can take its registration from a similar photo taken seconds apart. A sort note on the photo says what is left to check.
 - **Planespotter - by aircraft type**, a choice in Lightroom's Export dialog, puts the exported files in folders by type and registration, as the keywords of the sorted photos say.
 
 Edits are ordinary Lightroom settings, so you can change or undo them. Each command notes on a photo why it needs checking ("Crop note", "Corner note", "Color note", "Sort note") and puts it in a review collection of its own, a new one for each run, under "Planespotter - Crop review", "Planespotter - Corner review", "Planespotter - Color review" or "Registration review". Photos are processed on your PC and are not uploaded. If "Search online" is ticked while sorting or exporting, a registration that the local database cannot settle is sent to [adsbdb.com](https://www.adsbdb.com); only that text is sent.
 
-> **Status: early version.** Crop and Fix dark corners pass automated tests, but neither has been confirmed inside Lightroom yet. For Apply Auto color, the Auto and Denoise calls it relies on were tried in Lightroom 15.5.1, but the finished command has not been confirmed yet. The Texture, Clarity and Dehaze step has never been run inside Lightroom, and its thresholds are estimates tuned on synthetic images only. Sort by aircraft type and the export choice have not been confirmed inside Lightroom either, and their matching thresholds were tuned on only about 15 real photos. The similarity default is provisional. Try everything on virtual copies first.
+> **Status: early version.** Crop and Fix dark corners pass automated tests, but neither has been confirmed inside Lightroom yet. For Apply Auto color, the Auto and Denoise calls it relies on were tried in Lightroom 15.5.1, but the finished command has not been confirmed yet. The Texture, Clarity and Dehaze step has never been run inside Lightroom, and its thresholds are estimates tuned on synthetic images only. For the "Everything else" choice, in that step and in Fix dark corners, the engine was tried on 44 exported photos without aircraft (fireworks at night, clouds, sunsets, helicopters), but it has not been tried inside Lightroom. Sort by aircraft type and the export choice have not been confirmed inside Lightroom either, and their matching thresholds were tuned on only about 15 real photos. The similarity default is provisional. Try everything on virtual copies first.
 
 ## Requirements
 
@@ -86,8 +86,8 @@ flowchart TB
 | Function | Lua files | Engine script | Shared analysis code |
 |---|---|---|---|
 | [Crop aircraft](#crop-aircraft) | `CropAircraft.lua`, `Metadata.lua` (crop note) | `main.py` | `detect.py` (finds the aircraft), `fuselage.py` (outlines it and finds the fuselage), `geometry.py` (crop maths), `blank.py` (empty corners after straightening) |
-| [Fix dark corners](#fix-dark-corners) | `FixCorners.lua`, `Calibration.lua` (first run), `Metadata.lua` (corner note) | `fix_corners.py`; `make_gray.py` and `calibrate.py` (first run) | `detect.py`, `geometry.py`, `vignette.py` (sky brightness) |
-| [Apply Auto color](#apply-auto-color) | `AutoColor.lua`, `Denoise.lua`, `Presence.lua`, `Metadata.lua` (color note) | `presence.py` | `detect.py`, `vignette.py` |
+| [Fix dark corners](#fix-dark-corners) | `FixCorners.lua`, `Calibration.lua` (first run), `Metadata.lua` (corner note) | `fix_corners.py`; `make_gray.py` and `calibrate.py` (first run) | `detect.py` (aircraft photos only), `geometry.py`, `vignette.py` (sky brightness and the estimate) |
+| [Apply Auto color](#apply-auto-color) | `AutoColor.lua`, `Denoise.lua`, `Presence.lua`, `Metadata.lua` (color note) | `presence.py` | `detect.py` (aircraft photos only), `vignette.py` (blocks) |
 | [Sort by aircraft type](#sort-by-aircraft-type) | `SortByType.lua`, `Identify.lua`, `Metadata.lua` (sort note, what Sort remembers) | `identify.py` | `detect.py`, `fuselage.py` (outline), `ocr.py` (reads the lettering), `registry.py` (aircraft database and matching), `online.py` (adsbdb search) |
 | [Similar photos](#similar-photos) (part of Sort) | `Similar.lua` | `similar.py` | `detect.py`, `fuselage.py` (cuts out the aircraft) |
 | [Export by aircraft type](#export-by-aircraft-type) | `ExportByType.lua`, `Identify.lua` | `identify.py` (only to look up types) | `registry.py`, `online.py` |
@@ -107,7 +107,7 @@ sequenceDiagram
     P->>L: Export the batch
     L-->>P: Temporary JPEGs
     P->>E: Start with job.tsv
-    E->>E: Find the aircraft, measure, calculate
+    E->>E: Find the aircraft if needed, measure, calculate
     E-->>P: result.tsv
     P->>P: Check that every photo has a valid result
     P->>L: Write the settings
@@ -154,19 +154,27 @@ Another aircraft at least half as long as the main one counts as "several aircra
 
 **One-time setup.** How Lightroom's Vignetting sliders change brightness is measured, not assumed. `make_gray.py` writes a flat grey image; the plugin adds it to the catalog and exports it 28 times with different settings; `calibrate.py` turns these into a table of brightness by distance from the centre, saved as `engine/vignette_response.json`. Two of the exports are cropped, to check that the sliders follow the uncropped frame. If that check fails, only uncropped photos are corrected.
 
+**The choice.** A dialog asks at each run, and remembers the answer. "Concentrate on object (aircraft)" finds the aircraft and leaves them out of the measurement. "Everything else" does not look for aircraft, so the detector is not loaded or needed, and it estimates a photo that has no clear sky.
+
 **Each photo:**
 
 ```mermaid
 flowchart LR
     profile["Turn on the<br/>lens profile"] --> export["Export<br/>1500 px"] --> sky["Sample the<br/>clear sky"] --> fit["Fit Amount<br/>and Midpoint"] --> apply["Apply"]
     apply -->|"not even yet,<br/>up to 3 measurements"| export
+    sky -->|"no clear sky,<br/>Everything else"| estimate["Estimate<br/>Amount"] --> apply
 ```
 
 - A photo with a post-crop vignette or a negative Vignetting Amount is taken to be a deliberate look, and is not changed.
-- **Sky sampling** (`vignette.py`). The picture is divided into small blocks. Clipped, textured and aircraft blocks are dropped, and the largest connected area of similar brightness is taken as sky. It must cover at least 5% of the picture and reach two corners.
+- **Sky sampling** (`vignette.py`). The picture is divided into small blocks. Clipped, textured and (for aircraft photos) aircraft blocks are dropped, and the largest connected area of similar brightness is taken as sky. It must cover at least 5% of the picture and reach two corners.
+- **Split sky** (aircraft photos only). In a tight crop an aircraft can reach across the picture and cut the sky in two. Further areas are then added to the largest one: each must cover at least 5% of the picture, lie against an aircraft that the largest area also lies against, and be within 0.4 EV of its brightness. Without an aircraft nothing is joined, so that sky and water stay apart.
 - **Fit.** The sky is modelled as a smooth gradient plus lens darkening around the centre of the uncropped frame. Outliers such as cloud are given less weight. The fit gives slider values directly, preferring Midpoint 50 and the smaller correction.
+- **Corners.** The fit can take the outermost corners for outliers, so they are checked on their own. A correction may not leave them brighter than the sky around them: beyond 0.9 of the farthest corner, the middle value over the corners may end at most 0.04 EV above the fitted sky, or as bright as it is at Amount 0. The ring just inside can stay slightly darker (under 0.1 EV in the real photos). The check needs sky that reaches the corners, and does not apply to an estimate.
 - **Feedback.** Each new measurement shows how strongly this photo really reacts, and the next setting allows for that. The photo is finished when the corners are within 0.07 EV of even. Otherwise the best measured setting is kept, or the original if nothing was better.
 - **Doubt.** The fit is repeated allowing the sky itself to curve. If little darkening then remains, the photo is flagged "sky may be naturally uneven".
+- **Estimate** ("Everything else" only, when the first measurement finds no clear sky and the Amount is 0). In each quarter of the photo, the median brightness of the outer ring (beyond 0.75 of the farthest corner) is compared with a middle ring (0.35 to 0.6). The calibration table turns the difference into an Amount at Midpoint 50. The smallest of the four counts, so all four corners have to be dark, and it is at most 40. A photo with an estimate is flagged "estimated, no clear sky". If the estimate is under 0.07 EV, nothing changes and the photo is not flagged. An Amount that is already set is never added to, so a second run cannot brighten a photo twice; it gets "not enough clear sky". So does a photo that is almost all clipped.
+- **Large corrections** ("Everything else" only). A clear sky that first measures more than 1 EV dark at the corners is corrected, and flagged "sky may be naturally uneven". With the lens profile on, that much is not the lens; a sunset can measure like this and still pass the curved fit.
+- **High amounts on cropped photos** (both choices). A crop shows only part of the darkening, and the rest is extrapolated. If a run changes the sliders of a cropped photo so that they brighten the corner of the uncropped frame by more than 1 EV, it is flagged "high amount for a cropped photo". How high an Amount that is depends on the calibration. The sliders are not limited.
 
 `state.json`, next to the job file, keeps the aircraft boxes, the sky blocks and earlier measurements between passes. After an error or Cancel, unfinished photos get their original lens settings back.
 
@@ -182,7 +190,7 @@ flowchart TB
     end
     subgraph many["In batches, with the engine"]
         direction LR
-        export["Export"] --> measure["Find and measure<br/>the aircraft"] --> set["Set Texture,<br/>Clarity, Dehaze"]
+        export["Export"] --> measure["Measure the aircraft,<br/>or the detailed parts"] --> set["Set Texture,<br/>Clarity, Dehaze"]
     end
     one --> many
 ```
@@ -202,14 +210,24 @@ A second run is refused while one is going on (a mark left by a crash expires af
 
 **Denoise amount.** `Denoise.lua` picks the amount for the ISO range of the *effective ISO*: ISO × 2^(Exposure + Shadows above 0 ÷ 100) × crop factor (1 ÷ area kept, at most 4).
 
-**Texture, Clarity and Dehaze.** `presence.py` measures the aircraft in a 3000 px export. Each measurement is scaled to a share from 0 to 1, and multiplied by the highest amount you allow. A photo without a sure aircraft is left alone.
+**Texture, Clarity and Dehaze.** `presence.py` measures a 3000 px export. Each measurement is scaled to a share from 0 to 1, and multiplied by the highest amount you allow. What is measured depends on the choice in the dialog:
+
+| | Concentrate on object (aircraft) | Everything else |
+|---|---|---|
+| Haze and contrast | Inside the box of the main aircraft | Over the detailed blocks of the whole photo |
+| Grain | Smoother blocks beside the aircraft (25th percentile) | All unclipped blocks (10th percentile), so that foliage is not taken for grain |
+| Size | Length of the aircraft | Square root of the detailed area; 155 to 320 px counts like a length of 300 to 1000 px |
+| When there is nothing to measure | No sure aircraft: left alone and flagged | Fewer than 20 detailed blocks: all amounts 0, "no change needed", not flagged |
+| Detector | Needed | Not loaded, not needed |
+
+A block is detailed if its brightness varies by more than 5 (8-bit standard deviation) and by more than twice the grain, and it also has crisp detail: its variation from pixel to pixel (brightness minus the 3x3 mean), with the grain taken out, is above 3. This leaves out plain sky, fog, soft clouds and sunsets. They have nothing dark in them, so they would look like haze. A photo of only clouds or a sunset therefore gets no Texture, Clarity or Dehaze.
 
 | Measurement | Share goes from 0 to 1 over | Used for |
 |---|---|---|
-| Darkest parts of the aircraft (haze) | 25 to 80 (8-bit) | Dehaze = haze |
-| Contrast on the aircraft | 90 to 200 (8-bit) | Clarity, more when low: 0.3 + 0.7 × (1 - contrast) |
-| Grain in smooth areas beside it (noise) | 1.5 to 5.0 (8-bit); 0.5 if unknown | Texture × (1 - noise); Clarity × (1 - 0.5 × noise) |
-| Aircraft length (size) | 300 to 1000 px | Texture × size |
+| Darkest parts (haze) | 25 to 80 (8-bit) | Dehaze = haze |
+| Contrast | 90 to 200 (8-bit) | Clarity, more when low: 0.3 + 0.7 × (1 - contrast) |
+| Grain in smooth areas (noise) | 1.5 to 5.0 (8-bit); 0.5 if unknown | Texture × (1 - noise); Clarity × (1 - 0.5 × noise) |
+| Aircraft length, or detailed area (size) | 300 to 1000 px | Texture × size |
 
 Clarity is also multiplied by (1 - 0.5 × haze) when Dehaze is in use, because the two add up.
 
@@ -295,10 +313,16 @@ Each command checks that the files it needs exist before it starts, and says to 
 - Left and right are as you see the photo. The plugin does not detect which end is the nose, so it cannot set the space before the nose and after the tail separately.
 - The fuselage height is estimated from the aircraft's outline, and can be a few percent of the crop height off.
 - Very small aircraft can be missed, and distant birds can be mistaken for aircraft.
-- Fix dark corners needs clear sky in at least two corners. It can mistake a naturally uneven sky for lens darkening.
+- Fix dark corners measures clear sky in at least two corners. It can mistake a naturally uneven sky for lens darkening.
+- In tests on 80 real aircraft photos, mostly cropped, the cropped ones gave less reliable amounts. Run Fix dark corners before cropping.
+- Where an aircraft splits the sky, another smooth area of similar brightness beside it, such as water or tarmac, can be taken for sky.
+- The estimate for photos without clear sky is a guess. On synthetic busy photos that were already even, about 25 to 35% were still brightened (Amount 40 at most), and real dark corners are often only partly corrected, which is why these photos are flagged. A photo that it leaves alone is not flagged.
+- With "Everything else", a sunset or a bright subject in the middle is the typical case where the corner estimate is wrong. A smooth sunset sky can also be measured as dark corners; corrections of more than 1 EV are flagged, smaller ones may not be.
 - Apply Auto color switches to Develop and works on one photo at a time, so leave Lightroom alone while it runs.
 - The Denoise strengths are starting values, not Adobe's. Adjust them in the dialog.
 - The Texture, Clarity and Dehaze amounts are a starting point, not a proven setting. The sliders act on the whole photo, so a strong Dehaze also deepens the sky.
+- With "Everything else", a photo of only clouds or a sunset gets no Texture, Clarity or Dehaze, and neither does a very hazy or soft photo with no crisp detail.
+- With "Everything else", a scene with nothing dark in it (snow, sand, a white wall) can look hazy, and one with fine detail all over and no smooth patch can be taken for a noisy one: it gets less Texture, or no change at all.
 - The registration must be legible. Head-on, distant and blurred shots go to review.
 - Crop frames only the largest of several aircraft. Sort reads every one that is large enough, but a photo that already has a registration keyword is not read again.
 - Export needs photos that Sort has dealt with, with keywords saved.

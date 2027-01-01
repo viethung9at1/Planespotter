@@ -99,7 +99,7 @@ Press `Ctrl+Z` right after a run (once per batch of 20), or select the photos an
 
 ## Fix dark corners
 
-**Not yet proven inside Lightroom.** It has only been tested on synthetic images and a stand-in for Lightroom. Try it on about 10 virtual copies first: clear blue sky, overcast, sunset, broken cloud, aircraft filling the frame, portrait orientation, already cropped, lens profile off, and post-crop vignette in use. Compare before and after: corners should look even, not brighter than the middle.
+**Not yet proven inside Lightroom.** It has only been tested on synthetic images and a stand-in for Lightroom; for "Everything else", the engine was tried on 44 exported photos without aircraft (fireworks at night, clouds, sunsets, helicopters). Try it on about 10 virtual copies first: clear blue sky, overcast, sunset, broken cloud, aircraft filling the frame, portrait orientation, already cropped, lens profile off, and post-crop vignette in use. Try "Everything else" on a landscape and a street or indoor shot. Compare before and after: corners should look even, not brighter than the middle.
 
 ### First use: setting up (once)
 The first run asks to set up the corner fix. It adds a grey test image (`planespotter-gray.tif`) to your catalog and takes 28 small exports of it to measure what the Lens Vignetting sliders do. Then it carries on with your selected photos. You can remove the grey image from the catalog afterwards. If you choose Cancel, nothing changes.
@@ -107,14 +107,30 @@ The first run asks to set up the corner fix. It adds a grey test image (`planesp
 To measure again (for example after a Lightroom update), delete `planespotter.lrplugin\engine\vignette_response.json` and run the command.
 
 ### Use
-1. Select one or more photos, in the Library grid or the filmstrip. Fixing before cropping works best, because more of the darkening is visible.
+1. Select one or more photos, in the Library grid or the filmstrip. **Run it before cropping:** more of the darkening is then visible. In tests on 80 real aircraft photos, mostly cropped, the cropped ones gave less reliable amounts.
 2. Choose `File > Plug-in Extras > Fix dark corners`.
-3. Wait for the progress bar, then read the summary.
-4. Open this run's review collection, named at the end of the summary, and check those photos. The "Corner note" on each says why.
+3. Choose what the photos show (see below), then click `Fix`. The choice applies to all selected photos and is remembered.
+4. Wait for the progress bar, then read the summary.
+5. Open this run's review collection, named at the end of the summary, and check those photos. The "Corner note" on each says why.
+
+| Option | Aircraft | A photo without clear sky |
+|---|---|---|
+| Concentrate on object (aircraft), chosen at first | Found and left out of the measurement. Needs the aircraft detector | Gets the lens profile only, and goes to review |
+| Everything else (landscape and so on) | Not looked for; the detector is not needed | The Amount is estimated from the whole photo, and it goes to review |
 
 **What it does:** turns on `Enable Profile Corrections` where it is off, then sets `Lens Corrections > Manual > Vignetting` Amount and Midpoint so that the clear sky is even. It exports each photo up to 3 times to check the result. Everything stays editable. Cancelling puts unfinished photos back to their original lens settings; finished photos keep their result.
 
 A photo whose corners are already even keeps its sliders (the lens profile is still turned on).
+
+**Corners are not made brighter than the sky around them.** The ring just inside can then stay slightly darker (under 0.1 EV in the real photos). This goes by the typical corner, so one corner can still end a little brighter than the others. It applies where the sky reaches the corners, not to an estimate.
+
+Photos already corrected by an earlier version are not redone on their own. Running the command again lowers the Amount only if the corners then measure at least 0.07 EV too bright. Otherwise set `Lens Corrections > Manual > Vignetting` Amount to 0 first, then run it.
+
+**The estimate** ("Everything else" only). Where there is no clear or otherwise smooth area to measure, the plugin compares the outer parts of each quarter of the photo with parts nearer the middle. Only if all four corners are darker does it set the Amount (at Midpoint 50), by as much as the least dark corner needs, and at most 40. It is **a guess**: on synthetic busy photos that were already even, about 25 to 35% were still brightened (Amount 40 at most), and real dark corners are often only partly corrected, which is why these photos are flagged. Look at each one. A sunset or a bright subject in the middle is the typical case where the estimate is wrong. The engine was tried on 44 exported photos without aircraft, but not inside Lightroom.
+
+**Large corrections** ("Everything else" only). A sky that measures more than 1 EV darker at the corners is corrected, but flagged "sky may be naturally uneven": with the lens profile on, that much is not the lens. It is often the sky of a sunset.
+
+The estimate is only made from a Vignetting Amount of 0, so running the command again does not brighten a photo twice.
 
 ### Corner note and review collection
 Each run writes a read-only "Corner note" field on every photo it finishes, for example `Corrected, check: corners uneven` or `Not corrected: not enough clear sky`. It is replaced on each run, and emptied when there is nothing to check. To see it, switch the Metadata panel to `All Plug-in Metadata`.
@@ -125,9 +141,11 @@ Each run that has something to review makes its own collection, named by date an
 | Reason | What it means and what to do |
 |---|---|
 | Vignette effect already in use | The photo has a post-crop vignette or a negative Vignetting Amount, taken to be a deliberate look. Nothing was changed. |
-| Not enough clear sky | Only the lens profile was turned on. Set the sliders by hand if needed. |
+| Not enough clear sky | Only the lens profile was turned on, and the Vignetting sliders were left as they were. Set them by hand if needed. With "Everything else" this only happens when the Amount was already set (also by an earlier estimate), or almost all of the photo is clipped. |
+| Estimated, no clear sky | The Amount is a guess from the whole photo. Check the corners; set the Amount back to 0 if they now look too bright, or raise it if they are still dark. |
 | Corners uneven | One corner differs from the others (cloud, sun, hood). Check the result. |
-| Sky may be naturally uneven | The photo was corrected, but a sky with a glow in the middle or darker sides looks the same as gentle lens darkening. If it now looks too bright at the edges, set the Amount back. |
+| Sky may be naturally uneven | The photo was corrected, but a sky with a glow in the middle or darker sides looks the same as gentle lens darkening. With "Everything else", also when the corners measured more than 1 EV dark, which is more than a lens does. If it now looks too bright at the edges, set the Amount back. |
+| High amount for a cropped photo | The photo is cropped, and the new setting would brighten the corners of the uncropped frame by more than 1 EV. With only part of the darkening inside the crop, such an amount is less reliable. Check it; to redo it, set the Amount to 0, use Reset Crop, run the command, then crop again. |
 | Corners still dark | The sliders could not fully even them out. Check, or finish by hand. |
 | Corners too bright | The best setting found over-corrects a little. Lower the Amount if it shows. |
 | Correction did not help | All lens settings were put back. |
@@ -138,9 +156,12 @@ Each run that has something to review makes its own collection, named by date an
 | Lens settings could not be put back | The run stopped and could not restore this photo. Use Undo. |
 
 ### Limits
-- It needs clear, smooth sky in at least two corners of the photo. Busy ground shots mostly get the lens profile only, and so can very noisy or heavily textured skies.
+- It measures clear, smooth sky in at least two corners of the photo. With "Concentrate on object", busy ground shots mostly get the lens profile only, and so can very noisy or heavily textured skies.
+- With "Everything else", such photos are estimated. A photo that the estimate leaves alone is **not flagged**, even if its corners are dark.
 - **It can mistake the sky for the lens.** A sky that is naturally brighter in the middle (sun or haze glow behind the aircraft) or darker to both the left and right (polariser, deep blue wide-angle shots) looks like dark corners and gets brightened. **Portrait photos are affected most.** In tests such photos were flagged "sky may be naturally uneven", but real skies vary, so look out for them.
 - A large smooth area that is not sky (tarmac, a wall) may be measured as if it were.
+- When an aircraft reaches across the photo, the sky on both sides of it is used ("Concentrate on object" only). A smooth area of similar brightness beside the aircraft, such as water or tarmac, can be taken along.
+- Cropped photos give less reliable amounts, so run it before cropping.
 - Black corners from a hood or filter cannot be recovered; crop them off.
 - It is slower than cropping, because each photo is exported 2 to 3 times.
 
@@ -150,12 +171,12 @@ One run makes several Undo steps (turning on the profile, one per measurement, t
 ## Apply Auto color
 **The finished command has not yet been confirmed inside Lightroom.** The Auto and Denoise calls it relies on were tried in Lightroom 15.5.1. Try it on a few virtual copies first.
 
-The Texture, Clarity and Dehaze step needs Python and the aircraft detector, so run `setup.ps1` (step 1 of the installation). If they are missing while any of the three is ticked, the command says so before changing anything. With all three unticked, Auto and Denoise work without them.
+The Texture, Clarity and Dehaze step needs Python, and with "Concentrate on object" also the aircraft detector, so run `setup.ps1` (step 1 of the installation). If what it needs is missing while any of the three is ticked, the command says so before changing anything. With all three unticked, Auto and Denoise work without them.
 
 ### Use
 1. Select one or more photos, in the Library grid or the filmstrip.
 2. Choose `File > Plug-in Extras > Apply Auto color`.
-3. Tick what should be set automatically (see the table below). Everything is on at first. Change the Denoise amounts and the slider limits if you like, then click `Apply`. Your choices are remembered; `Reset to defaults` ticks everything again and brings back the first amounts.
+3. Tick what should be set automatically (see the table below). Everything is on at first. Change the Denoise amounts and the slider limits if you like. Above the three sliders, choose what the photos show (see "Texture, Clarity and Dehaze"), then click `Apply`. Your choices are remembered; `Reset to defaults` ticks everything again, brings back the first amounts and chooses "Concentrate on object".
 4. Leave Lightroom alone until the summary appears. Do not select other photos, switch modules or edit anything.
 
 | Tick box | Sets |
@@ -172,19 +193,28 @@ The Texture, Clarity and Dehaze step needs Python and the aircraft detector, so 
 **Order:** run Fix dark corners first, then Crop, then Apply Auto color, so that Auto and Denoise see the final picture.
 
 ### Texture, Clarity and Dehaze
-**This step has never been run inside Lightroom, and its thresholds are estimates tuned on synthetic images only.** Treat the amounts as a starting point.
+**This step has never been run inside Lightroom, and its thresholds are estimates tuned on synthetic images only.** For "Everything else", the engine was tried on 44 exported photos without aircraft (fireworks at night, clouds, sunsets, helicopters). Treat the amounts as a starting point.
 
-It runs last, so that it judges the photo as Auto and Denoise left it. It exports each photo once as a temporary JPEG, 20 at a time, finds the aircraft and measures it, and sets the three sliders. It looks at the aircraft, not the sky, because a plain grey sky looks like haze.
+It runs last, so that it judges the photo as Auto and Denoise left it. It exports each photo once as a temporary JPEG, 20 at a time, measures it, and sets the three sliders. Which part it measures is your choice in the dialog, for all selected photos:
+
+| Option | What is measured | If there is nothing to measure |
+|---|---|---|
+| Concentrate on object (aircraft), chosen at first | The main aircraft, and the grain beside it | No sure aircraft: the sliders are not set, and the photo goes to review |
+| Everything else (landscape and so on) | The detailed parts of the whole photo | Hardly any crisp detail (plain sky, fog, only clouds or a sunset): "no change needed", not flagged |
+
+It measures the aircraft or the detail, not plain sky, because a plain grey sky looks like haze. "Subject" below means the aircraft, or with "Everything else" the detailed parts.
 
 | Slider | More when | Less when |
 |---|---|---|
-| Dehaze | The darkest parts of the aircraft (windows, tyres, shadows) look grey instead of black | They are already dark; then it is 0 |
-| Clarity | The aircraft has little contrast | Contrast is already high, the photo is noisy, or Dehaze is strong (the two add up) |
-| Texture | The photo is clean and the aircraft is large | The photo is noisy or the aircraft is small |
+| Dehaze | The darkest parts of the subject (windows, tyres, shadows) look grey instead of black | They are already dark; then it is 0 |
+| Clarity | The subject has little contrast | Contrast is already high, the photo is noisy, or Dehaze is strong (the two add up) |
+| Texture | The photo is clean and the subject is large | The photo is noisy or the subject is small |
+
+With "Everything else", a photo of only clouds or a sunset gets no Texture, Clarity or Dehaze: soft clouds have nothing dark in them and would look like haze. A very hazy or soft photo with no crisp detail gets none either. A scene with nothing dark in it (snow, sand, a white wall) can look hazy, and one with fine detail all over and no smooth patch can be taken for a noisy one: it gets less Texture, or no change at all.
 
 **Limits:** the highest amounts are Texture 30, Clarity 25 and Dehaze 35 at first. Change them in the dialog (0 to 100, 0 = never set that slider). Untick a slider to leave it alone; untick all three to skip the step.
 
-The sliders act on the whole photo, not only the aircraft, so a strong Dehaze also deepens the sky. Look for halos around wings and tails, a sky that is too dark, and noise that has become visible. What was measured for each photo is written to `planespotter.log` in your temp folder.
+The sliders act on the whole photo, not only the part that was measured, so a strong Dehaze also deepens the sky. Look for halos around wings and tails, a sky that is too dark, and noise that has become visible. What was measured for each photo is written to `planespotter.log` in your temp folder.
 
 ### Denoise strength
 Only raw and DNG photos are denoised, and it needs Lightroom Classic 15.3 or later. The amount depends on the *effective ISO*: how noisy the photo will look, not just the camera setting. Start with the camera's ISO, then:
@@ -213,7 +243,7 @@ These amounts are starting values, not Adobe's. Change them in the dialog (0 = o
 | White balance | It is not "As Shot", so you (or a preset) chose it. |
 | Denoise | The photo is not raw or DNG, has no ISO, already has Denoise or another Enhance step, Lightroom says Denoise is unavailable, or the amount is 0. |
 | Texture, Clarity, Dehaze | A slider that is not at 0 keeps your value; each of the three is judged on its own. |
-| All three sliders | The process version is older than 6.7, or no aircraft is found, or only with low confidence, or the photo could not be exported or analysed. |
+| All three sliders | The process version is older than 6.7, or the photo could not be exported or analysed. With "Concentrate on object" also: no aircraft is found, or only with low confidence. With "Everything else" also: there is hardly any detail. |
 | Everything | Videos and missing originals. |
 
 ### Color note and review collection
@@ -224,14 +254,14 @@ Only problems are flagged. A photo with one gets a read-only "Color note", for e
 | Auto had no effect | The sliders or white balance did not change. Check the photo |
 | Old process version | Auto, or Texture, Clarity and Dehaze, were left out. Update the process version if you want them |
 | Denoise not possible | The photo is not raw but its ISO calls for Denoise, a raw photo has no ISO, or Lightroom says Denoise is unavailable |
-| No sure aircraft found | Texture, Clarity and Dehaze were not set |
+| No sure aircraft found | Texture, Clarity and Dehaze were not set. Only with "Concentrate on object"; for a photo without an aircraft, run it again with "Everything else" |
 | Export failed, or could not be analysed | Texture, Clarity and Dehaze were not set; see the log |
 | The run stopped here, may be partly done | Check the photo, then run the command again |
 | Texture, Clarity and Dehaze not finished | That step failed. Run the command again |
 
 Values of yours that were kept, Denoise that is already on or not needed, and "no change needed" are not flagged. A later run replaces the note, and empties it when there is nothing to check. A canceled run keeps the old note of a photo it did not finish.
 
-A photo that Auto skips can still be denoised and get Texture, Clarity and Dehaze. "No change needed" means that all amounts came out 0. "Auto had no effect" in the summary means that the sliders or white balance did not change; check those photos.
+A photo that Auto skips can still be denoised and get Texture, Clarity and Dehaze. "No change needed" means that all amounts came out 0, also because there was too little detail to measure. "Auto had no effect" in the summary means that the sliders or white balance did not change; check those photos.
 
 ### Speed
 Auto and Denoise do photos one at a time. Denoise takes longest: about 10 seconds per photo in a test on this PC with a 24-megapixel raw. The last step adds one export per photo.

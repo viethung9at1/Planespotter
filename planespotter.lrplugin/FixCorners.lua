@@ -1,9 +1,12 @@
 local LrApplication = import "LrApplication"
+local LrBinding = import "LrBinding"
 local LrDialogs = import "LrDialogs"
 local LrFileUtils = import "LrFileUtils"
 local LrFunctionContext = import "LrFunctionContext"
+local LrPrefs = import "LrPrefs"
 local LrProgressScope = import "LrProgressScope"
 local LrTasks = import "LrTasks"
+local LrView = import "LrView"
 
 local Common = require "Common"
 local Calibration = require "Calibration"
@@ -80,7 +83,8 @@ local function unfinished(items)
 end
 
 -- Measures and adjusts until every photo is finished, or returns early on cancel.
-local function processBatch(catalog, items, folder, progress, caption)
+-- `mode` is "object" or "all", as fix_corners.py reads it.
+local function processBatch(catalog, items, folder, progress, caption, mode)
     local pending = {}
     for id, item in ipairs(items) do
         item.id = id -- stays the same across passes
@@ -121,6 +125,7 @@ local function processBatch(catalog, items, folder, progress, caption)
             local amount, midpoint = sliders(item.photo:getDevelopSettings())
             measured[#measured + 1] = item
             lines[#lines + 1] = Common.jobLine(item.id, item) .. "\t" .. amount .. "\t" .. midpoint
+                .. "\t" .. mode
         end
         if #measured == 0 then return end
 
@@ -246,15 +251,49 @@ local function summary(totals, canceled, note, collection)
     return table.concat(lines, "\n")
 end
 
+-- Asks what kind of photos these are: "object" or "all"; nil if canceled.
+local function askMode(context)
+    local prefs = LrPrefs.prefsForPlugin()
+    local props = LrBinding.makePropertyTable(context)
+    props.mode = prefs.cornersMode == "all" and "all" or "object"
+
+    local f = LrView.osFactory()
+    local answer = LrDialogs.presentModalDialog {
+        title = TITLE,
+        actionVerb = "Fix",
+        contents = f:column {
+            bind_to_object = props,
+            spacing = f:control_spacing(),
+            f:radio_button {
+                title = "Concentrate on object (aircraft)",
+                value = LrView.bind "mode", checked_value = "object",
+            },
+            f:radio_button {
+                title = "Everything else (landscape and so on)",
+                value = LrView.bind "mode", checked_value = "all",
+            },
+            f:static_text { title = "With the second, photos without clear sky are estimated "
+                .. "and go to review." },
+        },
+    }
+    if answer ~= "ok" then return nil end
+    prefs.cornersMode = props.mode
+    return props.mode
+end
+
 LrFunctionContext.postAsyncTaskWithContext("PlanespotterCorners", function(context)
     LrDialogs.attachErrorDialogToFunctionContext(context)
-
-    if not Common.checkSetUp(TITLE) then return end
 
     local catalog = LrApplication.activeCatalog()
     if not catalog:getTargetPhoto() then return end -- else the whole filmstrip is "selected"
     -- Read the selection first: setting up adds a photo to the catalog.
     local photos, videos, missing = Common.filterPhotos(catalog:getTargetPhotos())
+
+    local mode = askMode(context)
+    if not mode then return end
+    -- Only "object" looks for aircraft, so only it needs the model.
+    if not Common.checkSetUp(TITLE, nil, mode == "all") then return end
+
     local totals = { corrected = 0, even = 0, flagged = 0, unchanged = 0, failed = 0,
         videos = videos, missing = missing, reasons = {} }
 
@@ -292,7 +331,7 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterCorners", function(conte
         local caption = string.format("Photos %d-%d of %d", first, first + #items - 1, #photos)
 
         local ok, message = LrTasks.pcall(processBatch,
-            catalog, items, folder, progress, caption)
+            catalog, items, folder, progress, caption, mode)
         -- Not in a cleanup handler: a catalog write may yield.
         local left = unfinished(items)
         local restored, why = LrTasks.pcall(apply, catalog, left, originalSettings)

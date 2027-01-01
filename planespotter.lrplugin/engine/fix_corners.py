@@ -3,7 +3,9 @@
 usage: fix_corners.py JOB.tsv RESULT.tsv [--cpu] [--table TABLE.json]
 
 JOB columns:    the crop job columns (see main.py), then the current
-                VignetteAmount and VignetteMidpoint
+                VignetteAmount and VignetteMidpoint, and optionally the mode:
+                object (default) cuts the aircraft out of the measurement,
+                all does not look for them, and estimates a photo without clear sky
 RESULT columns: id, action, VignetteAmount, VignetteMidpoint, review reasons
 Actions: apply (set these and measure again), done (these are final),
          restore (put back the original lens settings; final).
@@ -19,15 +21,26 @@ import numpy as np
 from PIL import Image, ImageOps
 
 import vignette
-from detect import Detector
 from geometry import Crop
 
 MAX_PASSES = 3
 EVEN = 0.07              # EV; less than this at the corners is left alone
 SURE = 0.25              # x the darkness; what must remain if the sky may curve too
+IMPLAUSIBLE = 1.0        # EV; with the profile on, more than this is seldom the lens
 TONE_LIMITS = (0.5, 2.5)
 MIN_PREDICTED = 0.1      # EV; smaller changes say nothing about the tone factor
 FULL = (0, 0, 1, 1, 0)
+
+
+def Detector(gpu=True):
+    """detect.Detector. Imported only here, as it loads onnxruntime, which `all` can do without."""
+    import detect
+    return detect.Detector(gpu=gpu)
+
+
+def job_mode(fields):
+    """The mode of a job row without its id."""
+    return fields[11] if len(fields) > 11 else "object"
 
 
 def quality_reasons(entry):
@@ -56,12 +69,30 @@ def sky_reasons(history, memory):
     return []
 
 
+def crop_reasons(table, fields, history, action, amount, midpoint):
+    """For a cropped photo that this run corrects by more than a lens is likely to need.
+
+    Only part of the darkening is inside a crop, so the rest is extrapolated.
+    """
+    if action != "done" or not history:  # an estimate has no history, and is flagged
+        return []
+    changed = (amount, midpoint) != (history[0]["amount"], history[0]["midpoint"])
+    # by the four edges: the angle alone does not say how much is cut off
+    cropped = any(abs(float(v) - full) > 1e-6 for v, full in zip(fields[4:8], FULL))
+    if changed and cropped and table.gain(1.0, amount, midpoint)[0] > IMPLAUSIBLE:
+        return ["high amount for a cropped photo"]
+    return []
+
+
 def process(detector, table, fields, memory):
     """(action, amount, midpoint, reasons) for one job row without its id."""
     path, orientation = fields[0], fields[1]
     dimensions = (float(fields[2]), float(fields[3]))
     values = [float(v) for v in fields[4:9]]
     amount, midpoint = (int(round(float(v))) for v in fields[9:11])
+    mode = job_mode(fields)
+    if mode not in ("object", "all"):
+        raise ValueError(f"unknown mode {mode!r}")
     history = memory.setdefault("history", [])
 
     def answer(action, reasons, entry=None):
@@ -74,7 +105,8 @@ def process(detector, table, fields, memory):
     with Image.open(path) as opened:
         image = ImageOps.exif_transpose(opened).convert("RGB")
     if "boxes" not in memory:
-        memory["boxes"] = [box for _, box in detector.detect(image)]
+        memory["boxes"] = ([] if mode == "all"
+                           else [box for _, box in detector.detect(image)])
     mask = None
     if "sky" in memory:
         shape = memory["shape"]
@@ -105,6 +137,19 @@ def process(detector, table, fields, memory):
             action, entry, reasons = finish(history, memory)
             if entry is not history[0]:
                 return answer(action, reasons, entry)
+        # Only from an Amount of 0, so that a second run cannot add to a guess.
+        elif mode == "all" and amount == 0:
+            try:
+                guess = vignette.estimate(np.asarray(image), table, dimensions,
+                                          orientation, Crop(*values), EVEN)
+            except vignette.Unusable as error:
+                return answer("restore", [str(error)])
+            except vignette.NoSky:
+                pass  # nearly all clipped, so there is nothing to go by
+            else:
+                if guess:
+                    return "done", guess, 50, ["estimated, no clear sky"]
+                return answer("done", [])
         # profile only: the sliders go back to where they started
         return answer("done", ["not enough clear sky"], history[0] if history else None)
 
@@ -113,7 +158,9 @@ def process(detector, table, fields, memory):
         memory["shape"] = list(sample.mask.shape)
     if not history and measured.darkness >= EVEN:
         strict = vignette.fit(sample, table, amount, midpoint, curved=True)
-        memory["doubtful"] = strict.darkness < SURE * measured.darkness
+        # both go by what the sky showed, not by how far the correction may go
+        memory["doubtful"] = (strict.darkness < SURE * measured.fitted
+                              or (mode == "all" and measured.fitted > IMPLAUSIBLE))
     history.append({"amount": amount, "midpoint": midpoint,
                     "darkness": measured.darkness, "uneven": measured.uneven})
     print(f"  sliders {amount}/{midpoint}: {measured.darkness:+.3f} EV at radius "
@@ -145,14 +192,20 @@ def main(argv):
         rows = [line.rstrip("\r\n").split("\t") for line in job if line.strip()]
     state_path = Path(job_path).with_name("state.json")
     state = json.loads(state_path.read_text("utf-8")) if state_path.exists() else {}
-    detector = Detector(gpu="--cpu" not in argv)
-    print(f"Detector running on {detector.device}", flush=True)
+    detector = None
     lines = []
     for row in rows:
+        # Made on the first row that needs it, and outside the try: without a model
+        # the run has to fail, not every photo.
+        if detector is None and job_mode(row[1:]) == "object":
+            detector = Detector(gpu="--cpu" not in argv)
+            print(f"Detector running on {detector.device}", flush=True)
         started = time.perf_counter()
         try:
-            action, amount, midpoint, reasons = process(
-                detector, table, row[1:], state.setdefault(row[0], {}))
+            memory = state.setdefault(row[0], {})
+            action, amount, midpoint, reasons = process(detector, table, row[1:], memory)
+            reasons = reasons + crop_reasons(table, row[1:], memory.get("history"),
+                                             action, amount, midpoint)
         except Exception as error:  # one bad photo must not stop the batch
             print(f"photo {row[0]}: {error!r}", file=sys.stderr)
             action, amount, midpoint, reasons = "restore", 0, 50, ["could not be analysed"]

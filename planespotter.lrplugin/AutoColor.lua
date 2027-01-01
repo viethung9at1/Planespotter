@@ -54,6 +54,7 @@ local function askOptions(context)
         props[slider.pref] = prefs[slider.pref] ~= false
         props["presenceLimit" .. i] = Denoise.clampAmount(prefs["presenceLimit" .. i], slider.limit)
     end
+    props.presenceMode = prefs.presenceMode == "all" and "all" or "object"
 
     local f = LrView.osFactory()
     local rows = {
@@ -95,7 +96,17 @@ local function askOptions(context)
             }
         end
     end
-    rows[#rows + 1] = f:static_text { title = "Chosen from how the aircraft looks:" }
+    rows[#rows + 1] = f:static_text {
+        title = "Texture, Clarity and Dehaze, chosen from how the photo looks:",
+    }
+    rows[#rows + 1] = f:radio_button {
+        title = "Concentrate on object (aircraft)",
+        value = LrView.bind "presenceMode", checked_value = "object",
+    }
+    rows[#rows + 1] = f:radio_button {
+        title = "Everything else (landscape and so on)",
+        value = LrView.bind "presenceMode", checked_value = "all",
+    }
     for i, slider in ipairs(Presence.SLIDERS) do
         rows[#rows + 1] = f:row {
             spacing = f:label_spacing(),
@@ -125,6 +136,7 @@ local function askOptions(context)
                 props[slider.pref] = true
                 props["presenceLimit" .. i] = slider.limit
             end
+            props.presenceMode = "object"
         end,
     }
     rows[#rows + 1] = f:static_text {
@@ -147,9 +159,11 @@ local function askOptions(context)
         amounts = {},
         presence = false,
         limits = {}, -- 0 = leave that slider alone
+        presenceMode = props.presenceMode, -- "object" or "all"
     }
     prefs.autoTone = props.autoTone and true or false
     prefs.autoWhiteBalance = options.whiteBalance
+    prefs.presenceMode = options.presenceMode
     for _, slider in ipairs(TONE_SLIDERS) do
         local ticked = props[slider.pref] and true or false
         prefs[slider.pref] = ticked
@@ -385,7 +399,7 @@ end
 -- The last step, on the photos as Auto and Denoise left them. `done` of `total` is the
 -- progress made before it. Marks in `finished` the photos it gets through. Returns the
 -- error message if it failed.
-local function addPresence(context, catalog, photos, limits, totals, progress, done, total,
+local function addPresence(context, catalog, photos, limits, mode, totals, progress, done, total,
     flag, finished)
     local prefs = LrPrefs.prefsForPlugin()
     local folder = Common.tempFolder(context)
@@ -402,7 +416,7 @@ local function addPresence(context, catalog, photos, limits, totals, progress, d
 
         -- Plain pcall cannot yield.
         local ok, result = LrTasks.pcall(Presence.processBatch,
-            catalog, batch, limits, folder, progress, totals, flag)
+            catalog, batch, limits, mode, folder, progress, totals, flag)
         if not ok then
             for i = first, #photos do
                 flag(photos[i], Presence.names(limits) .. " not finished")
@@ -532,7 +546,7 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterAutoColor", function(con
     end
     if options.presence then
         -- Before anything is changed; the other steps work without Python.
-        if not Common.checkSetUp(TITLE) then return end
+        if not Common.checkSetUp(TITLE, nil, options.presenceMode == "all") then return end
         if LrFileUtils.exists(Common.logPath) then LrFileUtils.delete(Common.logPath) end
     end
 
@@ -597,8 +611,8 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterAutoColor", function(con
 
     local presenceFailure
     if options.presence and not failure and not progress:isCanceled() then
-        presenceFailure = addPresence(context, catalog, photos, options.limits, totals,
-            progress, developCount, total, flag, finished)
+        presenceFailure = addPresence(context, catalog, photos, options.limits,
+            options.presenceMode, totals, progress, developCount, total, flag, finished)
     end
 
     local canceled = progress:isCanceled()

@@ -121,3 +121,73 @@ def test_reused_sky_mask_drops_newly_clipped_blocks():
     pixels[:100, :100] = 255
     again = vignette.prepare(pixels, [], (W, H), "AB", Crop(0, 0, 1, 1), sky=first.mask)
     assert 0 < first.mask.sum() - again.mask.sum() < 250
+
+
+def guess(falloff=even, orientation="AB", crop=Crop(0, 0, 1, 1, 0), **kwargs):
+    pixels, _ = scene(falloff=falloff, orientation=orientation, crop=crop, busy=True, **kwargs)
+    from test_geometry import visual_size
+    return vignette.estimate(pixels, TABLE, visual_size(orientation, W, H), orientation,
+                             crop, 0.07)
+
+
+@pytest.mark.parametrize("orientation,crop", [("AB", Crop(0, 0, 1, 1, 0)),
+                                              ("BC", Crop(0.1, 0.05, 0.95, 0.9, 4))])
+def test_estimates_dark_corners_of_a_busy_photo(orientation, crop):
+    assert guess(lens(25), orientation, crop) == pytest.approx(25, abs=5)
+
+
+def test_a_busy_even_photo_is_estimated_at_nothing():
+    assert guess() == 0
+
+
+def test_the_estimate_stops_at_40():
+    assert guess(lens(90)) == 40
+
+
+def test_three_dark_corners_are_not_enough():
+    y, x = np.mgrid[0:H, 0:W]
+    assert guess(lambda r: np.where((x > W / 2) & (y < H / 2), 0, lens(30)(r))) == 0
+
+
+def test_brighter_corners_are_not_darkened():
+    assert guess(lambda r: 0.5 * r ** 2) == 0
+
+
+def test_a_clipped_photo_cannot_be_estimated():
+    with pytest.raises(vignette.NoSky):
+        vignette.estimate(np.full((H, W, 3), 255, np.uint8), TABLE, (W, H), "AB",
+                          Crop(0, 0, 1, 1, 0))
+
+
+ACROSS = (0, 0.4, 1, 0.6)  # an aircraft from edge to edge, as in a tight crop
+
+
+def test_sky_on_both_sides_of_an_aircraft_is_used():
+    sample, reading = analyse(aircraft=ACROSS, falloff=lens(50))
+    assert sample.y.min() < -0.3 and sample.y.max() > 0.3
+    one_part = vignette.largest_region(np.zeros(sample.mask.shape), sample.mask)
+    assert one_part.sum() < 0.6 * sample.mask.sum()  # all that was used before
+    assert abs(corner_error(sample, reading, lens(50))) < 0.05
+
+
+def test_a_much_brighter_half_is_not_joined():
+    sample, _ = analyse(aircraft=ACROSS, gradient=1.2)
+    assert np.ptp(np.sign(sample.y)) == 0
+
+
+def striped(boxes):
+    """The mask for a plain picture with a textured stripe across it."""
+    pixels = np.full((H, W, 3), (120, 160, 205), np.uint8)
+    noise = np.random.default_rng(1).integers(20, 230, (100, W, 1))
+    pixels[300:400] = noise
+    return vignette.prepare(pixels, boxes, (W, H), "AB", Crop(0, 0, 1, 1, 0))
+
+
+@pytest.mark.parametrize("boxes,joined", [
+    ([], False),                                              # no aircraft: sky and water
+    ([(100, 50, 200, 100), (100, 450, 200, 500)], False),     # one aircraft in each part
+    ([(100, 280, 200, 420)], True),                           # one between them
+])
+def test_parts_are_joined_only_across_the_same_aircraft(boxes, joined):
+    sample = striped(boxes)
+    assert (sample.y.min() < 0 and sample.y.max() > 0.2) == joined
