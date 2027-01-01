@@ -262,7 +262,7 @@ function Identify.identify(photos, folder, progress, online)
     if progress:isCanceled() then return nil end
 
     if #toRead > 0 then
-        local rendered, failed = Common.export(toRead, folder, progress, SIZE)
+        local rendered, failed = Common.export(toRead, folder, SIZE)
         if progress:isCanceled() then return nil end
         for _, photo in ipairs(failed) do
             results[photo.localIdentifier] = review("export failed")

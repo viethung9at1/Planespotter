@@ -116,7 +116,7 @@ local function measure(catalog, photo, folder, progress)
         progress:setCaption(string.format("Render %d of %d", i, #renders))
 
         applyAndCheck(catalog, photo, render)
-        local rendered = Common.export({ photo }, folder, progress, SIZE)
+        local rendered = Common.export({ photo }, folder, SIZE)
         if progress:isCanceled() then return end
         if not rendered[1] then
             error("Lightroom could not export " .. FILE_NAME .. ".", 0)

@@ -80,8 +80,9 @@ function Common.filterPhotos(selected)
     return photos, videos, missing
 end
 
--- Temporary JPEGs of the photos as currently cropped.
-function Common.export(photos, folder, progress, maxSize)
+-- Temporary JPEGs of the photos as currently cropped. A cancel takes effect after them:
+-- the loop starts the rendering, and a rendition cannot be skipped after that.
+function Common.export(photos, folder, maxSize)
     local session = LrExportSession {
         photosToExport = photos,
         exportSettings = {
@@ -110,15 +111,11 @@ function Common.export(photos, folder, progress, maxSize)
     }
     local rendered, failed = {}, {}
     for _, rendition in session:renditions() do
-        if progress:isCanceled() then
-            rendition:skipRender()
+        local success, pathOrMessage = rendition:waitForRender()
+        if success then
+            rendered[#rendered + 1] = { photo = rendition.photo, path = pathOrMessage }
         else
-            local success, pathOrMessage = rendition:waitForRender()
-            if success then
-                rendered[#rendered + 1] = { photo = rendition.photo, path = pathOrMessage }
-            else
-                failed[#failed + 1] = rendition.photo
-            end
+            failed[#failed + 1] = rendition.photo
         end
     end
     return rendered, failed

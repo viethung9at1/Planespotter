@@ -83,7 +83,7 @@ function Presence.processBatch(catalog, photos, limits, mode, folder, progress, 
     end
     if #wanted == 0 then return true end
 
-    local rendered, failed = Common.export(wanted, folder, progress, SIZE)
+    local rendered, failed = Common.export(wanted, folder, SIZE)
     if progress:isCanceled() then return end
     local results = #rendered > 0 and analyse(rendered, limits, mode, folder) or {}
     if progress:isCanceled() then return end

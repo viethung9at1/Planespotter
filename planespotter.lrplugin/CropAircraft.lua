@@ -261,7 +261,7 @@ end
 
 local function processBatch(catalog, photos, folder, progress, totals, state)
     straighten(catalog, photos, state.options.straighten, state.originals)
-    local rendered, failed = Common.export(photos, folder, progress, 3000)
+    local rendered, failed = Common.export(photos, folder, 3000)
     if progress:isCanceled() then return end
 
     local results = #rendered > 0 and runEngine(rendered, folder, state) or {}

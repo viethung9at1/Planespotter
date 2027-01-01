@@ -106,7 +106,7 @@ local function processBatch(catalog, items, folder, progress, caption, mode)
             photos[i] = item.photo
             byPhoto[item.photo.localIdentifier] = item
         end
-        local rendered, failed = Common.export(photos, folder, progress, SIZE)
+        local rendered, failed = Common.export(photos, folder, SIZE)
         if progress:isCanceled() then return end
 
         local dropped = {}

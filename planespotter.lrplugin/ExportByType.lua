@@ -47,11 +47,15 @@ local function move(source, target)
     return true
 end
 
--- The session gives its photos as a list or as an iterator.
+-- The session gives its photos as a list or as an iterator. The result is a copy, so
+-- that photos can be removed from the session while going through it.
 local function photosToExport(session)
     local first, state, control = session:photosToExport()
-    if type(first) ~= "function" then return first end
     local photos = {}
+    if type(first) ~= "function" then
+        for i, photo in ipairs(first) do photos[i] = photo end
+        return photos
+    end
     for a, b in first, state, control do
         photos[#photos + 1] = b or a
     end
@@ -153,8 +157,10 @@ local function processRenderedPhotos(functionContext, exportContext)
         photos = photosToExport(exportContext.exportSession)
         local number = unsorted(photos)
         if number > 0 then -- nothing is exported, so that no file lands in a wrong folder
-            for _, rendition in exportContext:renditions { stopIfCanceled = true } do
-                rendition:skipRender()
+            -- A loop over the renditions starts the rendering, and a rendition cannot be
+            -- skipped after that. So the photos are taken out of the export before.
+            for _, photo in ipairs(photos) do
+                exportContext.exportSession:removePhoto(photo)
             end
             LrDialogs.message(TITLE, "Nothing was exported. Photos that are not sorted: "
                 .. number .. ".\n\nRun Sort by aircraft type on them with \"Save registration "

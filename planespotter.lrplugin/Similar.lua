@@ -225,7 +225,7 @@ local function compare(group, folder, progress, options, found)
         photos[#photos + 1] = item.photo
         byPhoto[item.photo.localIdentifier] = item
     end
-    local rendered = Common.export(photos, folder, progress, SIZE)
+    local rendered = Common.export(photos, folder, SIZE)
     if progress:isCanceled() then return end
 
     local lines, rows, wanting = {}, {}, {}
