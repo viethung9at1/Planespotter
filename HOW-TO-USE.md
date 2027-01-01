@@ -118,9 +118,11 @@ To measure again (for example after a Lightroom update), delete `planespotter.lr
 | Concentrate on object (aircraft), chosen at first | Found and left out of the measurement. Needs the aircraft detector | Gets the lens profile only, and goes to review |
 | Everything else (landscape and so on) | Not looked for; the detector is not needed | The Amount is estimated from the whole photo, and it goes to review |
 
-**What it does:** turns on `Enable Profile Corrections` where it is off, then sets `Lens Corrections > Manual > Vignetting` Amount and Midpoint so that the clear sky is even. It exports each photo up to 3 times to check the result. Everything stays editable. Cancelling puts unfinished photos back to their original lens settings; finished photos keep their result.
+**What it does:** turns on `Enable Profile Corrections` and `Remove Chromatic Aberration` where they are off, then sets `Lens Corrections > Manual > Vignetting` Amount and Midpoint so that the clear sky is even. It exports each photo up to 3 times to check the result. Everything stays editable. Cancelling puts unfinished photos back to their original lens settings; finished photos keep their result.
 
-A photo whose corners are already even keeps its sliders (the lens profile is still turned on).
+A photo whose corners are already even keeps its sliders (the lens profile and Remove Chromatic Aberration are still turned on).
+
+**Chromatic aberration** is the thin red/cyan or green/magenta edge that a lens adds towards the sides of a photo. Lightroom removes it with one switch, without an amount to set, and the summary says for how many photos it was turned on. It stays on when the corners are not corrected. Purple or green fringes that remain around bright edges need `Lens Corrections > Manual > Defringe`, which the plugin does not touch.
 
 **Corners are not made brighter than the sky around them.** The ring just inside can then stay slightly darker (under 0.1 EV in the real photos). This goes by the typical corner, so one corner can still end a little brighter than the others. It applies where the sky reaches the corners, not to an estimate.
 
@@ -140,19 +142,20 @@ Each run that has something to review makes its own collection, named by date an
 ### Why a photo needs review
 | Reason | What it means and what to do |
 |---|---|
-| Vignette effect already in use | The photo has a post-crop vignette or a negative Vignetting Amount, taken to be a deliberate look. Nothing was changed. |
-| Not enough clear sky | Only the lens profile was turned on, and the Vignetting sliders were left as they were. Set them by hand if needed. With "Everything else" this only happens when the Amount was already set (also by an earlier estimate), or almost all of the photo is clipped. |
+| Vignette effect already in use | The photo has a post-crop vignette or a negative Vignetting Amount, taken to be a deliberate look. Only Remove Chromatic Aberration was turned on, and not even that if Lens Corrections are switched off for the photo. |
+| Not enough clear sky | Only the lens profile and Remove Chromatic Aberration were turned on, and the Vignetting sliders were left as they were. Set them by hand if needed. With "Everything else" this only happens when the Amount was already set (also by an earlier estimate), or almost all of the photo is clipped. |
 | Estimated, no clear sky | The Amount is a guess from the whole photo. Check the corners; set the Amount back to 0 if they now look too bright, or raise it if they are still dark. |
 | Corners uneven | One corner differs from the others (cloud, sun, hood). Check the result. |
 | Sky may be naturally uneven | The photo was corrected, but a sky with a glow in the middle or darker sides looks the same as gentle lens darkening. With "Everything else", also when the corners measured more than 1 EV dark, which is more than a lens does. If it now looks too bright at the edges, set the Amount back. |
 | High amount for a cropped photo | The photo is cropped, and the new setting would brighten the corners of the uncropped frame by more than 1 EV. With only part of the darkening inside the crop, such an amount is less reliable. Check it; to redo it, set the Amount to 0, use Reset Crop, run the command, then crop again. |
 | Corners still dark | The sliders could not fully even them out. Check, or finish by hand. |
 | Corners too bright | The best setting found over-corrects a little. Lower the Amount if it shows. |
-| Correction did not help | All lens settings were put back. |
-| Slider effect on cropped photos unknown | Setting up found that the sliders behaved unexpectedly on a cropped image. Cropped photos are left unchanged. |
+| Correction did not help | The lens settings were put back, except Remove Chromatic Aberration. |
+| Slider effect on cropped photos unknown | Setting up found that the sliders behaved unexpectedly on a cropped image. The corners of cropped photos are left unchanged. |
 | Lens profile could not be turned on | No matching lens profile. The sliders were still set. |
-| Orientation unknown, or size does not match its crop settings | Nothing was changed; Lightroom gave unusable information. |
-| Could not be analysed, or export failed | Lens settings were put back; see the log. |
+| Chromatic aberration removal could not be turned on | Lightroom did not take the setting. Tick `Lens Corrections > Profile > Remove Chromatic Aberration` yourself. |
+| Orientation unknown, or size does not match its crop settings | The corners were not changed; Lightroom gave unusable information. |
+| Could not be analysed, or export failed | The lens settings were put back, except Remove Chromatic Aberration; see the log. |
 | Lens settings could not be put back | The run stopped and could not restore this photo. Use Undo. |
 
 ### Limits
@@ -166,7 +169,7 @@ Each run that has something to review makes its own collection, named by date an
 - It is slower than cropping, because each photo is exported 2 to 3 times.
 
 ### Undo
-One run makes several Undo steps (turning on the profile, one per measurement, the notes and the review collection), so `Ctrl+Z` must be pressed repeatedly. It is often easier to select the photos and set `Lens Corrections > Manual > Vignetting` Amount back to 0, and untick `Enable Profile Corrections` if it was off before.
+One run makes several Undo steps (turning on the profile and Remove Chromatic Aberration, one per measurement, the notes and the review collection), so `Ctrl+Z` must be pressed repeatedly. It is often easier to select the photos and set `Lens Corrections > Manual > Vignetting` Amount back to 0, and untick `Enable Profile Corrections` and `Remove Chromatic Aberration` if they were off before.
 
 ## Apply Auto color
 **The finished command has not yet been confirmed inside Lightroom.** The Auto and Denoise calls it relies on were tried in Lightroom 15.5.1. Try it on a few virtual copies first.

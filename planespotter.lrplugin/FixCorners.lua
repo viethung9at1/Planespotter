@@ -17,17 +17,26 @@ local SIZE = 1500
 local REVIEW = "Planespotter - Corner review" -- the set that holds one collection per run
 local TITLE = "Fix dark corners"
 local LENS_KEYS = { "EnableLensCorrections", "LensProfileEnable", "LensProfileSetup",
-    "VignetteAmount", "VignetteMidpoint" }
+    "AutoLateralCA", "VignetteAmount", "VignetteMidpoint" }
 -- Lightroom may leave out settings that have their default value.
-local DEFAULTS = { EnableLensCorrections = true, LensProfileEnable = 0,
+local DEFAULTS = { EnableLensCorrections = true, LensProfileEnable = 0, AutoLateralCA = 0,
     VignetteAmount = 0, VignetteMidpoint = 50 }
 
 local function sliders(settings)
     return settings.VignetteAmount or 0, settings.VignetteMidpoint or 50
 end
 
+local function isOn(value)
+    return value == 1 or value == true
+end
+
 local function profileOn(settings)
-    return settings.LensProfileEnable == 1 or settings.LensProfileEnable == true
+    return isOn(settings.LensProfileEnable)
+end
+
+-- "Remove Chromatic Aberration", which does nothing while Lens Corrections are switched off.
+local function aberrationOn(settings)
+    return isOn(settings.AutoLateralCA) and settings.EnableLensCorrections ~= false
 end
 
 local function newItem(photo)
@@ -44,8 +53,15 @@ local function newItem(photo)
     return item
 end
 
+-- Whether anything is set on the photo. One whose vignette is left alone only gets its
+-- chromatic aberration removed, but switching Lens Corrections on could change its look.
+local function isPrepared(item)
+    return not item.finished or item.original.EnableLensCorrections ~= false
+end
+
 local function prepareSettings(item)
-    local settings = { EnableLensCorrections = true }
+    if item.finished then return { AutoLateralCA = 1 } end
+    local settings = { EnableLensCorrections = true, AutoLateralCA = 1 }
     if not profileOn(item.original) then
         settings.LensProfileEnable = 1
         settings.LensProfileSetup = "LensDefaults"
@@ -60,6 +76,13 @@ local function originalSettings(item)
         if value == nil then value = DEFAULTS[key] end
         settings[key] = value
     end
+    return settings
+end
+
+-- For a photo whose corners cannot be corrected: the removal of chromatic aberration stays.
+local function uncorrectedSettings(item)
+    local settings = originalSettings(item)
+    settings.AutoLateralCA = 1
     return settings
 end
 
@@ -85,15 +108,20 @@ end
 -- Measures and adjusts until every photo is finished, or returns early on cancel.
 -- `mode` is "object" or "all", as fix_corners.py reads it.
 local function processBatch(catalog, items, folder, progress, caption, mode)
-    local pending = {}
+    local pending, prepared = {}, {}
     for id, item in ipairs(items) do
         item.id = id -- stays the same across passes
         if not item.finished then pending[#pending + 1] = item end
+        if isPrepared(item) then prepared[#prepared + 1] = item end
     end
-    apply(catalog, pending, prepareSettings)
-    for _, item in ipairs(pending) do
-        if not profileOn(item.original) and not profileOn(item.photo:getDevelopSettings()) then
+    apply(catalog, prepared, prepareSettings)
+    for _, item in ipairs(prepared) do
+        local settings = item.photo:getDevelopSettings()
+        if not item.finished and not profileOn(item.original) and not profileOn(settings) then
             item.reasons[#item.reasons + 1] = "lens profile could not be turned on"
+        end
+        if not aberrationOn(settings) then
+            item.reasons[#item.reasons + 1] = "chromatic aberration removal could not be turned on"
         end
     end
 
@@ -113,7 +141,7 @@ local function processBatch(catalog, items, folder, progress, caption, mode)
         for _, photo in ipairs(failed) do
             dropped[#dropped + 1] = byPhoto[photo.localIdentifier]
         end
-        apply(catalog, dropped, originalSettings)
+        apply(catalog, dropped, uncorrectedSettings)
         for _, item in ipairs(dropped) do
             item.finished, item.exportFailed = true, true
         end
@@ -145,7 +173,7 @@ local function processBatch(catalog, items, folder, progress, caption, mode)
 
         apply(catalog, measured, function(item)
             local result = results[item.id]
-            if result.action == "restore" then return originalSettings(item) end
+            if result.action == "restore" then return uncorrectedSettings(item) end
             return { VignetteAmount = result.amount, VignetteMidpoint = result.midpoint }
         end)
 
@@ -179,6 +207,10 @@ end
 local function tally(items, totals, review, notes)
     for _, item in ipairs(items) do
         if item.finished then
+            if not aberrationOn(item.original)
+                and aberrationOn(item.photo:getDevelopSettings()) then
+                totals.aberration = totals.aberration + 1
+            end
             local note = false
             if item.exportFailed then
                 totals.failed = totals.failed + 1
@@ -228,6 +260,7 @@ local function summary(totals, canceled, note, collection)
         "Already even: " .. totals.even,
         "Corrected, needs review: " .. totals.flagged,
         "Not corrected, needs review: " .. totals.unchanged,
+        "Chromatic aberration removal turned on: " .. totals.aberration,
     }
     if totals.failed > 0 then lines[#lines + 1] = "Export failed (in review): " .. totals.failed end
     if totals.videos > 0 then lines[#lines + 1] = "Videos skipped: " .. totals.videos end
@@ -274,6 +307,7 @@ local function askMode(context)
             },
             f:static_text { title = "With the second, photos without clear sky are estimated "
                 .. "and go to review." },
+            f:static_text { title = "Remove Chromatic Aberration is turned on as well." },
         },
     }
     if answer ~= "ok" then return nil end
@@ -295,7 +329,7 @@ LrFunctionContext.postAsyncTaskWithContext("PlanespotterCorners", function(conte
     if not Common.checkSetUp(TITLE, nil, mode == "all") then return end
 
     local totals = { corrected = 0, even = 0, flagged = 0, unchanged = 0, failed = 0,
-        videos = videos, missing = missing, reasons = {} }
+        aberration = 0, videos = videos, missing = missing, reasons = {} }
 
     local note
     local calibrate = #photos > 0 and not LrFileUtils.exists(Calibration.tablePath)

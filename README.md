@@ -3,7 +3,7 @@
 A Lightroom Classic plugin for aircraft photos, with four commands and an export choice:
 
 - **Crop aircraft** finds the aircraft and crops around it, with the fuselage on the horizontal centre line. You choose the ratio (16:9 by default, nine others, or your own), the space left, right, above and below the aircraft, and what to do with several aircraft. It can also straighten tilted photos with Lightroom's Level. Each photo gets a crop note.
-- **Fix dark corners** evens out dark corners in clear sky, using the lens profile and the manual Vignetting sliders. At each run you choose between aircraft photos and everything else (landscape and so on). With the second, a photo without clear sky is estimated from the whole picture and sent to review.
+- **Fix dark corners** evens out dark corners in clear sky, using the lens profile and the manual Vignetting sliders, and turns on Lightroom's Remove Chromatic Aberration. At each run you choose between aircraft photos and everything else (landscape and so on). With the second, a photo without clear sky is estimated from the whole picture and sent to review.
 - **Apply Auto color** runs Auto tone and Auto white balance on all selected photos, and AI Denoise on raw photos with a strength chosen from the ISO and your edits. It then chooses Texture, Clarity and Dehaze for each photo from how it looks: from the aircraft, or, if you choose "Everything else", from the detailed parts of the whole photo. You tick which sliders it may set. Denoise needs Lightroom Classic 15.3 or later.
 - **Sort by aircraft type** reads the registrations on the aircraft (for example VN-A888), looks up their types (A359), and files the photo in collections by type and registration, with keywords if you like. A photo whose largest aircraft cannot be read can take its registration from a similar photo taken seconds apart. A sort note on the photo says what is left to check.
 - **Planespotter - by aircraft type**, a choice in Lightroom's Export dialog, puts the exported files in folders by type and registration, as the keywords of the sorted photos say.
@@ -160,12 +160,13 @@ Another aircraft at least half as long as the main one counts as "several aircra
 
 ```mermaid
 flowchart LR
-    profile["Turn on the<br/>lens profile"] --> export["Export<br/>1500 px"] --> sky["Sample the<br/>clear sky"] --> fit["Fit Amount<br/>and Midpoint"] --> apply["Apply"]
+    profile["Turn on the lens<br/>profile and Remove<br/>Chromatic Aberration"] --> export["Export<br/>1500 px"] --> sky["Sample the<br/>clear sky"] --> fit["Fit Amount<br/>and Midpoint"] --> apply["Apply"]
     apply -->|"not even yet,<br/>up to 3 measurements"| export
     sky -->|"no clear sky,<br/>Everything else"| estimate["Estimate<br/>Amount"] --> apply
 ```
 
-- A photo with a post-crop vignette or a negative Vignetting Amount is taken to be a deliberate look, and is not changed.
+- A photo with a post-crop vignette or a negative Vignetting Amount is taken to be a deliberate look, and its vignette is not changed.
+- **Chromatic aberration.** `Remove Chromatic Aberration` is turned on for every photo and does not depend on the corners: it stays on when they are left alone or put back. The one exception is a photo with a deliberate vignette whose Lens Corrections are switched off, since switching them on could change its look.
 - **Sky sampling** (`vignette.py`). The picture is divided into small blocks. Clipped, textured and (for aircraft photos) aircraft blocks are dropped, and the largest connected area of similar brightness is taken as sky. It must cover at least 5% of the picture and reach two corners.
 - **Split sky** (aircraft photos only). In a tight crop an aircraft can reach across the picture and cut the sky in two. Further areas are then added to the largest one: each must cover at least 5% of the picture, lie against an aircraft that the largest area also lies against, and be within 0.4 EV of its brightness. Without an aircraft nothing is joined, so that sky and water stay apart.
 - **Fit.** The sky is modelled as a smooth gradient plus lens darkening around the centre of the uncropped frame. Outliers such as cloud are given less weight. The fit gives slider values directly, preferring Midpoint 50 and the smaller correction.
@@ -318,6 +319,7 @@ Each command checks that the files it needs exist before it starts, and says to 
 - The fuselage height is estimated from the aircraft's outline, and can be a few percent of the crop height off.
 - Very small aircraft can be missed, and distant birds can be mistaken for aircraft.
 - Fix dark corners measures clear sky in at least two corners. It can mistake a naturally uneven sky for lens darkening.
+- Fix dark corners removes only the color fringes that Remove Chromatic Aberration handles. Purple or green fringes around bright, out-of-focus edges need the Defringe sliders, which it does not touch.
 - In tests on 80 real aircraft photos, mostly cropped, the cropped ones gave less reliable amounts. Run Fix dark corners before cropping.
 - Where an aircraft splits the sky, another smooth area of similar brightness beside it, such as water or tarmac, can be taken for sky.
 - The estimate for photos without clear sky is a guess. On synthetic busy photos that were already even, about 25 to 35% were still brightened (Amount 40 at most), and real dark corners are often only partly corrected, which is why these photos are flagged. A photo that it leaves alone is not flagged.
